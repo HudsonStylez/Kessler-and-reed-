@@ -97,8 +97,8 @@ npx firebase-tools deploy --only hosting --project gen-lang-client-0789775357
 4. Deploy the project, then enable Google Sign-In & authorize your Vercel domain in **Firebase Console** (`https://console.firebase.google.com/`):
    - Make sure you select project **`gen-lang-client-0789775357`** (this exact project ID is bound in `firebase-applet-config.json`).
    - Go to **Build → Authentication** (click **Get started** if not yet initialized) → **Sign-in method** → click **Google** → toggle **Enable**, set your support email, and click **Save**.
-   - Next, click **Settings** (top tab inside **Authentication**) → **Authorized domains** → **Add domain** and add your Vercel hostname (e.g. `kesslerandreed-ht92taf3l-tailong1.vercel.app` and your production `*.vercel.app` / custom domain).
-   - Also add `https://*.vercel.app/*` or your exact domain under **Google Cloud Console → APIs & Services → Credentials → HTTP referrers** if your `VITE_GOOGLE_MAPS_API_KEY` is domain-restricted.
+   - Next, click **Settings** (top tab inside **Authentication**) → **Authorized domains** → **Add domain** and add `dispatch-automation.vercel.app` (as well as `kesslerandreed-ht92taf3l-tailong1.vercel.app` and any custom domain).
+   - Also add `https://dispatch-automation.vercel.app/*` and `https://*.vercel.app/*` under **Google Cloud Console → APIs & Services → Credentials → HTTP referrers** if your `VITE_GOOGLE_MAPS_API_KEY` is domain-restricted.
 
 ### E. Deploy via Google Cloud Run (Containerized Static Nginx / Caddy)
 Serve `/dist` with SPA fallback (`try_files $uri /index.html;`) on port `8080` or `3000`, passing `--set-env-vars` / build arg `VITE_GOOGLE_MAPS_API_KEY` at Vite build time so Vite embeds the browser key into `dist`.

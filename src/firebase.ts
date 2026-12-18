@@ -22,6 +22,10 @@ export const googleProvider = new GoogleAuthProvider();
 
 export const ADMIN_EMAIL = 'capitalone.offcl@gmail.com';
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
+export const AUTHORIZED_VERCEL_DOMAINS = [
+  'dispatch-automation.vercel.app',
+  'kesslerandreed-ht92taf3l-tailong1.vercel.app',
+] as const;
 
 export interface AuthUiError {
   code: string;

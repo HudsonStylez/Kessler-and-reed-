@@ -9,6 +9,7 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import {
+  AlertTriangle,
   Building2,
   Check,
   Clock,
@@ -16,6 +17,7 @@ import {
   DollarSign,
   ExternalLink,
   FileText,
+  Globe,
   ImagePlus,
   LogIn,
   LogOut,
@@ -35,6 +37,7 @@ import {
   Trash2,
   Truck,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   CARRIER_DIVISION_OPTIONS,
@@ -48,10 +51,13 @@ import {
 } from '../data/presets';
 import {
   ADMIN_EMAIL,
+  AUTHORIZED_VERCEL_DOMAINS,
   db,
+  FIREBASE_PROJECT_ID,
   handleFirestoreError,
   OperationType,
   signOutUser,
+  type AuthUiError,
 } from '../firebase';
 import type {
   CarrierProfile,
@@ -76,6 +82,9 @@ interface AdminConsoleProps {
   user: User | null;
   authReady: boolean;
   authBusy: boolean;
+  authError?: AuthUiError | null;
+  mapsQuotaExceeded?: boolean;
+  mapsAuthFailed?: boolean;
   carrierProfile: CarrierProfile;
   shipments: ShipmentPreview[];
   activeBundle: FullShipmentBundle;
@@ -93,6 +102,7 @@ interface AdminConsoleProps {
     adminReply: string,
   ) => Promise<void>;
   onTriggerSignIn: () => void;
+  onDismissAuthError?: () => void;
   onLockAdmin: () => void;
 }
 
@@ -222,6 +232,9 @@ export function AdminConsole({
   user,
   authReady,
   authBusy,
+  authError = null,
+  mapsQuotaExceeded = false,
+  mapsAuthFailed = false,
   carrierProfile,
   shipments,
   activeBundle,
@@ -234,6 +247,7 @@ export function AdminConsole({
   onUpdatePasscodeHash,
   onUpdateCustomerResponse,
   onTriggerSignIn,
+  onDismissAuthError,
   onLockAdmin,
 }: AdminConsoleProps) {
   const isCloudVerified = Boolean(user && user.emailVerified);
@@ -1170,6 +1184,88 @@ export function AdminConsole({
         </div>
       </section>
 
+      {/* Admin-Only Google Maps Usage, Quota & Firebase Auth Diagnostics */}
+      {(mapsQuotaExceeded || mapsAuthFailed || authError) && (
+        <section className="space-y-3">
+          {mapsQuotaExceeded && (
+            <div className="bg-amber-50 border border-amber-300 text-amber-950 rounded-xl px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">Google Maps Platform Quota Limit Reached</p>
+                  <p className="text-amber-900 mt-0.5 leading-relaxed">
+                    Customer-facing homepage maps automatically fall back to corridor telemetry without displaying this alert. Increase or renew your Google Maps Platform quota to restore 3D satellite tiles and Street View.
+                  </p>
+                </div>
+              </div>
+              <a
+                href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold bg-amber-900 text-white rounded-lg hover:bg-amber-800 shrink-0"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Maps Quota Guide
+              </a>
+            </div>
+          )}
+
+          {mapsAuthFailed && (
+            <div className="bg-amber-50 border border-amber-300 text-amber-950 rounded-xl px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">Google Maps Domain Referrer Check</p>
+                  <p className="text-amber-900 mt-0.5 leading-relaxed">
+                    Verify that <span className="font-mono font-semibold">{typeof window !== 'undefined' ? window.location.hostname : 'dispatch-automation.vercel.app'}</span> (and <span className="font-mono font-semibold">https://dispatch-automation.vercel.app/*</span>) is permitted in Google Cloud Console → APIs &amp; Services → Credentials → HTTP Referrers.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {authError && (
+            <div className="bg-amber-50 border border-amber-300 text-amber-950 rounded-xl px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">Firebase Authentication Notice ({authError.code})</p>
+                  <p className="text-amber-900 mt-0.5 leading-relaxed">{authError.message}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {authError.unauthorizedHost && (
+                  <button
+                    type="button"
+                    onClick={() => handleCopyShareUrl(authError.unauthorizedHost!)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 font-mono font-semibold bg-white border border-amber-300 rounded-md hover:bg-amber-100 cursor-pointer"
+                  >
+                    {copiedCode === authError.unauthorizedHost ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-700" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    {copiedCode === authError.unauthorizedHost
+                      ? 'Copied Domain'
+                      : `Copy ${authError.unauthorizedHost}`}
+                  </button>
+                )}
+                {onDismissAuthError && (
+                  <button
+                    type="button"
+                    onClick={onDismissAuthError}
+                    aria-label="Dismiss auth notice"
+                    className="p-1.5 text-amber-800 hover:bg-amber-100 rounded-md cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Global Berlin HQ & US Branch Branding + Passcode Customizer */}
       {showBrandEditor && (
         <section className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5 shadow-sm">
@@ -1367,6 +1463,71 @@ export function AdminConsole({
               >
                 {passcodeBusy ? 'Updating...' : 'Update Terminal Passcode'}
               </button>
+            </div>
+          </div>
+          <div className="pt-5 border-t border-slate-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <Globe className="w-4 h-4 text-slate-700" />
+                  Authorized Deployment Domains, Firebase Auth & Maps Status
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  All customer homepage Maps quota and platform alerts are hidden from visitors and routed here.
+                </p>
+              </div>
+              <span className="text-[11px] font-mono text-slate-600 bg-slate-100 px-2.5 py-1 rounded border border-slate-200">
+                Project: {FIREBASE_PROJECT_ID}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-1">
+                <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">
+                  Authorized Vercel Origins
+                </p>
+                {AUTHORIZED_VERCEL_DOMAINS.map((domain) => (
+                  <div key={domain} className="flex items-center justify-between gap-2 font-mono text-slate-900">
+                    <span className="truncate">{domain}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyShareUrl(domain)}
+                      className="text-slate-500 hover:text-slate-900 shrink-0 cursor-pointer"
+                      title={`Copy ${domain}`}
+                    >
+                      {copiedCode === domain ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-1">
+                <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">
+                  Google Maps Platform Usage
+                </p>
+                <p className={`font-semibold ${mapsQuotaExceeded || mapsAuthFailed ? 'text-amber-700' : 'text-emerald-700'}`}>
+                  {mapsQuotaExceeded
+                    ? 'Quota Limit Reached'
+                    : mapsAuthFailed
+                      ? 'Domain Referrer Check Needed'
+                      : 'Active & Normal'}
+                </p>
+                <p className="text-slate-500 leading-snug">
+                  Usage warnings never display on the public homepage.
+                </p>
+              </div>
+
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-1">
+                <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">
+                  Active Hostname
+                </p>
+                <p className="font-mono font-semibold text-slate-900 truncate">
+                  {typeof window !== 'undefined' ? window.location.hostname : 'dispatch-automation.vercel.app'}
+                </p>
+                <p className="text-slate-500 leading-snug">
+                  Ensure both Firebase Authorized Domains and Google Cloud HTTP referrers match.
+                </p>
+              </div>
             </div>
           </div>
         </section>
@@ -1806,6 +1967,7 @@ export function AdminConsole({
                 vehicleUnit={dossierDraft.vehicleUnit}
                 destinationStreetAddress={dossierDraft.destinationStreetAddress}
                 trackingNumber={previewDraft.trackingNumber}
+                isAdminMode
               />
 
               <section className="bg-white border border-slate-200 rounded-2xl p-6 space-y-6 shadow-sm">

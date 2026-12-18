@@ -18,7 +18,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { AlertTriangle, Check, Copy, X } from 'lucide-react';
+import { AlertTriangle, X } from 'lucide-react';
 import { AdminConsole } from './components/AdminConsole';
 import { AdminTerminalModal } from './components/AdminTerminalModal';
 import { CustomerTrackingView } from './components/CustomerTrackingView';
@@ -34,7 +34,6 @@ import {
   ADMIN_EMAIL,
   auth,
   db,
-  FIREBASE_PROJECT_ID,
   formatFirebaseAuthError,
   handleFirestoreError,
   OperationType,
@@ -71,7 +70,12 @@ function createInitialShowcaseMap(): Record<string, FullShipmentBundle> {
   return map;
 }
 
-export function AppContent() {
+interface AppContentProps {
+  mapsQuotaExceeded: boolean;
+  mapsAuthFailed: boolean;
+}
+
+export function AppContent({ mapsQuotaExceeded, mapsAuthFailed }: AppContentProps) {
   const [viewMode, setViewMode] = useState<AppViewMode>('tracking');
   const [customerPage, setCustomerPage] = useState<CustomerPageMode>('homepage');
   const [adminUnlocked, setAdminUnlocked] = useState(false);
@@ -87,7 +91,6 @@ export function AppContent() {
   const [user, setUser] = useState<User | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<AuthUiError | null>(null);
-  const [copiedHost, setCopiedHost] = useState(false);
 
   const [carrierProfile, setCarrierProfile] = useState<CarrierProfile>(DEFAULT_CARRIER_PROFILE);
 
@@ -953,15 +956,7 @@ export function AppContent() {
     }
   };
 
-  const handleCopyAuthHost = async (host: string) => {
-    try {
-      await navigator.clipboard.writeText(host);
-      setCopiedHost(true);
-      window.setTimeout(() => setCopiedHost(false), 2000);
-    } catch {
-      setCopiedHost(false);
-    }
-  };
+  const isAdminSessionActive = viewMode === 'admin' && adminUnlocked;
 
   return (
     <div id="top" className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
@@ -981,52 +976,44 @@ export function AppContent() {
         onJumpSection={handleJumpSection}
       />
 
-      {authError && (
+      {!isAdminSessionActive && authError && (
         <div className="no-print bg-amber-50 border-b border-amber-200 text-amber-950 px-6 py-3">
-          <div className="max-w-[1280px] mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-            <div className="flex items-start gap-2.5">
-              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-              <div className="space-y-0.5">
-                <p className="font-semibold">Google Sign-In Attention ({authError.code})</p>
-                <p className="text-amber-900 leading-relaxed">{authError.message}</p>
-              </div>
+          <div className="max-w-[1280px] mx-auto flex items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+              <p className="text-amber-900 leading-relaxed">
+                {authError.code === 'auth/popup-blocked'
+                  ? 'Please allow browser popups for this site and click Client Sign In again.'
+                  : 'Client sign-in could not be completed on this session. You can still track any shipment by consignment code below.'}
+              </p>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {authError.unauthorizedHost && (
-                <button
-                  type="button"
-                  onClick={() => handleCopyAuthHost(authError.unauthorizedHost!)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 font-mono font-semibold bg-white border border-amber-300 rounded-md hover:bg-amber-100 cursor-pointer"
-                >
-                  {copiedHost ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copiedHost ? 'Copied Domain' : `Copy ${authError.unauthorizedHost}`}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setAuthError(null)}
-                aria-label="Dismiss authentication message"
-                className="p-1.5 text-amber-800 hover:bg-amber-100 rounded-md cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setAuthError(null)}
+              aria-label="Dismiss sign-in message"
+              className="p-1.5 text-amber-800 hover:bg-amber-100 rounded-md cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         </div>
       )}
 
       {user && !user.emailVerified && (
         <div className="no-print bg-slate-900 text-slate-100 px-6 py-2.5 text-xs text-center">
-          Please verify your Google account email ({user.email}) on project {FIREBASE_PROJECT_ID} to access private consignee dashboards.
+          Please verify your Google account email ({user.email}) to access private consignee dashboards.
         </div>
       )}
 
       <div className="flex-1">
-        {viewMode === 'admin' && adminUnlocked ? (
+        {isAdminSessionActive ? (
           <AdminConsole
             user={user}
             authReady={authReady}
             authBusy={authBusy}
+            authError={authError}
+            mapsQuotaExceeded={mapsQuotaExceeded}
+            mapsAuthFailed={mapsAuthFailed}
             carrierProfile={carrierProfile}
             shipments={adminShipments}
             activeBundle={activeAdminBundle}
@@ -1050,6 +1037,7 @@ export function AppContent() {
             onUpdatePasscodeHash={handleUpdatePasscodeHash}
             onUpdateCustomerResponse={handleAdminUpdateCustomerResponse}
             onTriggerSignIn={() => handleSignIn(false)}
+            onDismissAuthError={() => setAuthError(null)}
             onLockAdmin={handleExitAdmin}
           />
         ) : (
@@ -1143,39 +1131,32 @@ const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
 const GOOGLE_MAPS_LIBRARIES = ['marker', 'routes', 'streetView', 'maps3d', 'places'];
 
 export default function App() {
-  const [quotaExceeded, setQuotaExceeded] = useState(false);
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+  const [mapsAuthFailed, setMapsAuthFailed] = useState(false);
 
   useEffect(() => {
-    const handleQuota = () => setQuotaExceeded(true);
+    const handleQuota = () => setMapsQuotaExceeded(true);
+    const handleAuthFailure = () => setMapsAuthFailed(true);
     window.addEventListener('gmp-quota-exceeded', handleQuota);
-    return () => window.removeEventListener('gmp-quota-exceeded', handleQuota);
+    window.addEventListener('gmp-auth-failure', handleAuthFailure);
+    return () => {
+      window.removeEventListener('gmp-quota-exceeded', handleQuota);
+      window.removeEventListener('gmp-auth-failure', handleAuthFailure);
+    };
   }, []);
 
   return (
     <ErrorBoundary>
-      {quotaExceeded && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
-          <span>
-            Google Maps Platform quota reached. If you are the app owner, visit{' '}
-            <a
-              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline font-semibold text-amber-950 hover:text-amber-800"
-            >
-              maps developer site
-            </a>{' '}
-            for instructions to update your account.
-          </span>
-        </div>
-      )}
       <APIProvider
         apiKey={GOOGLE_MAPS_API_KEY}
         language="en"
         region="US"
         libraries={GOOGLE_MAPS_LIBRARIES}
       >
-        <AppContent />
+        <AppContent
+          mapsQuotaExceeded={mapsQuotaExceeded}
+          mapsAuthFailed={mapsAuthFailed}
+        />
       </APIProvider>
     </ErrorBoundary>
   );

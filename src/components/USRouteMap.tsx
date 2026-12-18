@@ -55,6 +55,7 @@ export interface USRouteMapProps {
   vehicleUnit?: string;
   destinationStreetAddress?: string;
   trackingNumber?: string;
+  isAdminMode?: boolean;
 }
 
 type MapSurfaceMode = 'vector3d' | 'hybrid' | 'photorealistic3d' | 'streetview';
@@ -648,6 +649,7 @@ export function USRouteMap({
   vehicleUnit,
   destinationStreetAddress,
   trackingNumber,
+  isAdminMode = false,
 }: USRouteMapProps) {
   const apiStatus = useApiLoadingStatus();
   const routesLib = useMapsLibrary('routes');
@@ -1324,17 +1326,143 @@ export function USRouteMap({
         )}
 
         {mapsUnavailable ? (
-          <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center space-y-3 bg-slate-950">
-            <AlertTriangle className="w-7 h-7 text-amber-400" />
-            <div className="space-y-1 max-w-md">
-              <p className="text-sm font-semibold text-white">
-                Google Maps Viewport Temporarily Unavailable
-              </p>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Live geospatial telemetry and mileage progress remain active below. Verify your Google Maps API key and quota settings to display interactive 3D buildings, satellite tiles, and Street View.
-              </p>
+          isAdminMode ? (
+            <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center space-y-3 bg-slate-950">
+              <AlertTriangle className="w-7 h-7 text-amber-400" />
+              <div className="space-y-1 max-w-md">
+                <p className="text-sm font-semibold text-white">
+                  Google Maps Viewport Diagnostic (Admin View)
+                </p>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  Interactive 3D buildings, satellite tiles, and Street View paused due to API quota limit, missing key, or domain referrer restriction on{' '}
+                  <span className="font-mono text-slate-200">
+                    {typeof window !== 'undefined' ? window.location.hostname : 'this domain'}
+                  </span>
+                  . Customer tracking remains clean with live telemetry fallback.
+                </p>
+              </div>
             </div>
-          </div>
+          ) : (
+            (() => {
+              const pts = checkpoints.length >= 2
+                ? checkpoints
+                : [
+                    { id: 'origin', city: 'Origin', state: '', mileMarker: 0, lat: 40.7, lng: -74.0, note: '' },
+                    { id: 'dest', city: 'Destination', state: '', mileMarker: Math.max(1, totalDistanceMiles), lat: 41.2, lng: -95.9, note: '' },
+                  ];
+              const lats = pts.map((p) => p.lat);
+              const lngs = pts.map((p) => p.lng);
+              const minLat = Math.min(...lats);
+              const maxLat = Math.max(...lats);
+              const minLng = Math.min(...lngs);
+              const maxLng = Math.max(...lngs);
+              const latSpan = Math.max(1.5, maxLat - minLat);
+              const lngSpan = Math.max(2.5, maxLng - minLng);
+              const project = (lat: number, lng: number) => ({
+                x: 80 + ((lng - minLng) / lngSpan) * 640,
+                y: 280 - ((lat - minLat) / latSpan) * 190,
+              });
+              const projectedStops = pts.map((cp) => ({
+                cp,
+                ...project(cp.lat, cp.lng),
+              }));
+              const fullPointsStr = projectedStops.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+              const unitProj = project(liveVehicleState.point.lat, liveVehicleState.point.lng);
+
+              return (
+                <div className="relative w-full h-full bg-slate-950 flex flex-col justify-between p-5 select-none">
+                  <div className="flex items-center justify-between gap-3 z-10">
+                    <div className="bg-slate-900/90 border border-slate-800 rounded-lg px-3 py-2 text-xs">
+                      <p className="text-[10px] uppercase tracking-wider text-slate-400">
+                        Active Corridor Telemetry
+                      </p>
+                      <p className="font-mono font-semibold text-white mt-0.5">
+                        {Math.round(distanceCoveredMiles).toLocaleString()} / {Math.round(totalDistanceMiles).toLocaleString()} mi · {timeBeforeArrival}
+                      </p>
+                    </div>
+                    {estimatedArrival && (
+                      <div className="bg-slate-900/90 border border-slate-800 rounded-lg px-3 py-2 text-xs text-right">
+                        <p className="text-[10px] uppercase tracking-wider text-slate-400">
+                          Scheduled Arrival
+                        </p>
+                        <p className="font-mono font-semibold text-slate-200 mt-0.5">
+                          {estimatedArrival}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  <svg
+                    viewBox="0 0 800 340"
+                    className="w-full flex-1 max-h-[340px]"
+                    role="img"
+                    aria-label="Corridor telemetry route map"
+                  >
+                    <defs>
+                      <pattern id="corridor-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+                        <path d="M 40 0 L 0 0 0 40" fill="none" stroke="rgba(148,163,184,0.08)" strokeWidth="1" />
+                      </pattern>
+                    </defs>
+                    <rect width="800" height="340" fill="url(#corridor-grid)" rx="12" />
+                    <polyline
+                      fill="none"
+                      stroke="#334155"
+                      strokeWidth="3"
+                      strokeDasharray="6 6"
+                      points={fullPointsStr}
+                    />
+                    {projectedStops.map((stop, i) => {
+                      const passed = distanceCoveredMiles >= stop.cp.mileMarker;
+                      const isEndpoint = i === 0 || i === projectedStops.length - 1;
+                      return (
+                        <g key={stop.cp.id}>
+                          <circle
+                            cx={stop.x}
+                            cy={stop.y}
+                            r={isEndpoint ? 7 : 5}
+                            fill={passed ? statusTone.marker : '#1E293B'}
+                            stroke="#FFFFFF"
+                            strokeWidth="2"
+                          />
+                          <text
+                            x={stop.x}
+                            y={stop.y - 12}
+                            textAnchor="middle"
+                            fill="#CBD5E1"
+                            fontSize="11"
+                            fontFamily="monospace"
+                          >
+                            {stop.cp.city}
+                          </text>
+                        </g>
+                      );
+                    })}
+                    <g>
+                      <circle cx={unitProj.x} cy={unitProj.y} r="18" fill={statusTone.marker} opacity="0.22" />
+                      <circle
+                        cx={unitProj.x}
+                        cy={unitProj.y}
+                        r="8"
+                        fill={statusTone.marker}
+                        stroke="#FFFFFF"
+                        strokeWidth="2.5"
+                      />
+                    </g>
+                  </svg>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
+                    <span>{liveVehicleState.locationLabel}</span>
+                    <span>
+                      {liveVehicleState.point.lat.toFixed(4)}°N,{' '}
+                      {liveVehicleState.point.lng >= 0
+                        ? `${liveVehicleState.point.lng.toFixed(4)}°E`
+                        : `${Math.abs(liveVehicleState.point.lng).toFixed(4)}°W`}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()
+          )
         ) : surfaceMode === 'photorealistic3d' ? (
           webgl2Supported ? (
             <Map3D
