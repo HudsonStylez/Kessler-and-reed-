@@ -18,16 +18,12 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
+import { AlertTriangle, Check, Copy, X } from 'lucide-react';
 import { AdminConsole } from './components/AdminConsole';
 import { AdminTerminalModal } from './components/AdminTerminalModal';
 import { CustomerTrackingView } from './components/CustomerTrackingView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header, type AppViewMode, type CustomerPageMode } from './components/Header';
-import {
-  DEFAULT_ADMIN_PASSCODE_HASH,
-  getLocalPasscodeHash,
-  setLocalPasscodeHash,
-} from './utils/adminPasscode';
 import {
   DEFAULT_BERLIN_OMAHA_BUNDLE,
   DEFAULT_CARRIER_PROFILE,
@@ -38,9 +34,13 @@ import {
   ADMIN_EMAIL,
   auth,
   db,
+  FIREBASE_PROJECT_ID,
+  formatFirebaseAuthError,
   handleFirestoreError,
   OperationType,
+  resolvePendingRedirectAuth,
   signInWithGoogle,
+  type AuthUiError,
 } from './firebase';
 import type {
   CarrierProfile,
@@ -50,6 +50,11 @@ import type {
   RoadUpdateItem,
   ShipmentPreview,
 } from './types/shipment';
+import {
+  DEFAULT_ADMIN_PASSCODE_HASH,
+  getLocalPasscodeHash,
+  setLocalPasscodeHash,
+} from './utils/adminPasscode';
 
 function getInitialTrackingParam(): string | null {
   if (typeof window === 'undefined') return null;
@@ -80,6 +85,9 @@ export function AppContent() {
 
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<AuthUiError | null>(null);
+  const [copiedHost, setCopiedHost] = useState(false);
 
   const [carrierProfile, setCarrierProfile] = useState<CarrierProfile>(DEFAULT_CARRIER_PROFILE);
 
@@ -103,6 +111,15 @@ export function AppContent() {
   >({});
   const [savedCloudExistsMap, setSavedCloudExistsMap] = useState<Record<string, boolean>>({});
 
+  // Live synced cloud overrides for the 3 homepage corridor slides
+  const [showcaseCloudPreviews, setShowcaseCloudPreviews] = useState<
+    Record<string, ShipmentPreview>
+  >({});
+
+  // Live synced cloud doc for whichever consignment is currently active on Dashboard/Homepage
+  const [activeLiveCloudPreview, setActiveLiveCloudPreview] = useState<ShipmentPreview | null>(null);
+  const [activeLiveCloudExists, setActiveLiveCloudExists] = useState(false);
+
   const [adminShipments, setAdminShipments] = useState<ShipmentPreview[]>([]);
   const [selectedAdminCode, setSelectedAdminCode] = useState<string>(
     DEFAULT_BERLIN_OMAHA_BUNDLE.preview.trackingNumber,
@@ -125,12 +142,28 @@ export function AppContent() {
   const localResponsesRef = useRef(localResponses);
   localResponsesRef.current = localResponses;
 
-  // Subscribe to Firebase Auth readiness
+  // Handle pending Google redirect auth results + Firebase Auth state subscription
   useEffect(() => {
+    resolvePendingRedirectAuth()
+      .then((cred) => {
+        if (cred?.user) {
+          setAuthError(null);
+          setCustomerPage('dashboard');
+        }
+      })
+      .catch((err) => {
+        const formatted = formatFirebaseAuthError(err);
+        if (formatted) {
+          setAuthError(formatted);
+        }
+      });
+
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
       setAuthReady(true);
-      if (!currentUser) {
+      if (currentUser) {
+        setAuthError(null);
+      } else {
         setCustomerPage('homepage');
       }
     });
@@ -172,7 +205,34 @@ export function AppContent() {
     return unsubscribe;
   }, []);
 
-  // Real-time public preview listener for searched/active tracking ID
+  // Keep homepage showcase corridors synced in real time when published in Firestore
+  useEffect(() => {
+    const unsubs = RECENT_ENROUTE_SLIDES.map((slide) => {
+      const code = slide.preview.trackingNumber;
+      return onSnapshot(
+        doc(db, 'shipments', code),
+        (snap) => {
+          setShowcaseCloudPreviews((prev) => {
+            if (snap.exists()) {
+              return { ...prev, [code]: snap.data() as ShipmentPreview };
+            }
+            if (!(code in prev)) return prev;
+            const copy = { ...prev };
+            delete copy[code];
+            return copy;
+          });
+        },
+        (error) => {
+          handleFirestoreError(error, OperationType.GET, `shipments/${code}`);
+        },
+      );
+    });
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, []);
+
+  // Real-time public preview listener for explicitly searched/active tracking ID
   useEffect(() => {
     if (!requestedTrackCode) {
       setTrackedPreview(null);
@@ -216,31 +276,7 @@ export function AppContent() {
     return unsubscribe;
   }, [requestedTrackCode, carrierProfile.dispatchEmail]);
 
-  // Also keep flagship default route synced from Firestore on homepage when no search is active
-  const [defaultCloudPreview, setDefaultCloudPreview] = useState<ShipmentPreview | null>(null);
-  const [defaultCloudExists, setDefaultCloudExists] = useState(false);
-
-  useEffect(() => {
-    const defaultCode = DEFAULT_BERLIN_OMAHA_BUNDLE.preview.trackingNumber;
-    const unsubscribe = onSnapshot(
-      doc(db, 'shipments', defaultCode),
-      (snap) => {
-        if (snap.exists()) {
-          setDefaultCloudPreview(snap.data() as ShipmentPreview);
-          setDefaultCloudExists(true);
-        } else {
-          setDefaultCloudPreview(null);
-          setDefaultCloudExists(false);
-        }
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.GET, `shipments/${defaultCode}`);
-      },
-    );
-    return unsubscribe;
-  }, []);
-
-  // Load live previews for all customer savedCodes so dashboard works seamlessly across devices
+  // Load previews for all customer savedCodes across devices
   useEffect(() => {
     if (!authReady || !user || !user.emailVerified || savedCodes.length === 0) {
       setSavedShipmentPreviews({});
@@ -281,17 +317,77 @@ export function AppContent() {
     return () => {
       cancelled = true;
     };
-  }, [authReady, user, savedCodes, trackedPreview]);
+  }, [authReady, user, savedCodes, trackedPreview, activeLiveCloudPreview]);
+
+  // Determine the active consignment tracking code
+  const activeTargetCode = useMemo(() => {
+    if (requestedTrackCode) {
+      if (trackedExistsInFirestore || showcaseBundlesMap[requestedTrackCode]) {
+        return requestedTrackCode;
+      }
+      return null;
+    }
+    if (user && user.emailVerified && savedCodes.length > 0) {
+      return savedCodes[0];
+    }
+    if (adminShipments.length > 0) {
+      return (
+        adminShipments.find((s) => s.trackingNumber === selectedAdminCode)?.trackingNumber ||
+        adminShipments[0].trackingNumber
+      );
+    }
+    return DEFAULT_BERLIN_OMAHA_BUNDLE.preview.trackingNumber;
+  }, [
+    requestedTrackCode,
+    trackedExistsInFirestore,
+    showcaseBundlesMap,
+    user,
+    savedCodes,
+    adminShipments,
+    selectedAdminCode,
+  ]);
+
+  // Live listener on whichever consignment is currently active (guarantees cross-device sync on Dashboard too!)
+  useEffect(() => {
+    if (!activeTargetCode) {
+      setActiveLiveCloudPreview(null);
+      setActiveLiveCloudExists(false);
+      return;
+    }
+    const unsubscribe = onSnapshot(
+      doc(db, 'shipments', activeTargetCode),
+      (snap) => {
+        if (snap.exists()) {
+          setActiveLiveCloudPreview(snap.data() as ShipmentPreview);
+          setActiveLiveCloudExists(true);
+        } else {
+          setActiveLiveCloudPreview(null);
+          setActiveLiveCloudExists(false);
+        }
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, `shipments/${activeTargetCode}`);
+      },
+    );
+    return unsubscribe;
+  }, [activeTargetCode]);
 
   const activeCustomerPreview = useMemo(() => {
     if (requestedTrackCode) {
       if (trackedExistsInFirestore && trackedPreview) {
         return trackedPreview;
       }
+      if (showcaseCloudPreviews[requestedTrackCode]) {
+        return showcaseCloudPreviews[requestedTrackCode];
+      }
       if (showcaseBundlesMap[requestedTrackCode]) {
         return showcaseBundlesMap[requestedTrackCode].preview;
       }
       return null;
+    }
+
+    if (activeLiveCloudExists && activeLiveCloudPreview) {
+      return activeLiveCloudPreview;
     }
 
     if (user && user.emailVerified && savedCodes.length > 0) {
@@ -301,8 +397,9 @@ export function AppContent() {
       }
     }
 
-    if (defaultCloudExists && defaultCloudPreview) {
-      return defaultCloudPreview;
+    const defaultCode = DEFAULT_BERLIN_OMAHA_BUNDLE.preview.trackingNumber;
+    if (showcaseCloudPreviews[defaultCode]) {
+      return showcaseCloudPreviews[defaultCode];
     }
 
     if (adminShipments.length > 0) {
@@ -312,35 +409,37 @@ export function AppContent() {
       );
     }
 
-    return showcaseBundlesMap[DEFAULT_BERLIN_OMAHA_BUNDLE.preview.trackingNumber].preview;
+    return showcaseBundlesMap[defaultCode].preview;
   }, [
     requestedTrackCode,
     trackedExistsInFirestore,
     trackedPreview,
+    showcaseCloudPreviews,
+    showcaseBundlesMap,
+    activeLiveCloudExists,
+    activeLiveCloudPreview,
     user,
     savedCodes,
     savedShipmentPreviews,
-    defaultCloudExists,
-    defaultCloudPreview,
     adminShipments,
     selectedAdminCode,
-    showcaseBundlesMap,
   ]);
 
   const activeCodeInFirestore = useMemo(() => {
     const code = activeCustomerPreview?.trackingNumber;
     if (!code) return false;
     if (requestedTrackCode === code) return trackedExistsInFirestore;
-    if (code === DEFAULT_BERLIN_OMAHA_BUNDLE.preview.trackingNumber && defaultCloudExists) {
-      return true;
-    }
+    if (activeTargetCode === code && activeLiveCloudExists) return true;
+    if (showcaseCloudPreviews[code]) return true;
     if (savedCloudExistsMap[code]) return true;
     return adminShipments.some((s) => s.trackingNumber === code);
   }, [
     activeCustomerPreview?.trackingNumber,
     requestedTrackCode,
     trackedExistsInFirestore,
-    defaultCloudExists,
+    activeTargetCode,
+    activeLiveCloudExists,
+    showcaseCloudPreviews,
     savedCloudExistsMap,
     adminShipments,
   ]);
@@ -358,7 +457,7 @@ export function AppContent() {
 
     let cancelled = false;
 
-    const attachListeners = async () => {
+    const attachFallback = async () => {
       let existsInCloud = activeCodeInFirestore;
       if (!existsInCloud) {
         try {
@@ -383,13 +482,10 @@ export function AppContent() {
           setTrackedCustomerResponse(null);
         }
         setDossierLoading(false);
-        return;
       }
-
-      setDossierLoading(true);
     };
 
-    attachListeners();
+    attachFallback();
 
     if (!activeCodeInFirestore) {
       return () => {
@@ -839,12 +935,31 @@ export function AppContent() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleHeaderSignIn = async () => {
+  const handleSignIn = async (switchToDashboard = true) => {
+    setAuthBusy(true);
+    setAuthError(null);
     try {
-      await signInWithGoogle();
-      setCustomerPage('dashboard');
+      const cred = await signInWithGoogle();
+      if (cred?.user && switchToDashboard && viewMode === 'tracking') {
+        setCustomerPage('dashboard');
+      }
+    } catch (error) {
+      const formatted = formatFirebaseAuthError(error);
+      if (formatted) {
+        setAuthError(formatted);
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleCopyAuthHost = async (host: string) => {
+    try {
+      await navigator.clipboard.writeText(host);
+      setCopiedHost(true);
+      window.setTimeout(() => setCopiedHost(false), 2000);
     } catch {
-      // User closed popup or cancelled sign-in
+      setCopiedHost(false);
     }
   };
 
@@ -861,16 +976,57 @@ export function AppContent() {
           setCustomerPage(page);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
-        onTriggerSignIn={handleHeaderSignIn}
+        onTriggerSignIn={() => handleSignIn(true)}
         onExitAdmin={handleExitAdmin}
         onJumpSection={handleJumpSection}
       />
+
+      {authError && (
+        <div className="no-print bg-amber-50 border-b border-amber-200 text-amber-950 px-6 py-3">
+          <div className="max-w-[1280px] mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="font-semibold">Google Sign-In Attention ({authError.code})</p>
+                <p className="text-amber-900 leading-relaxed">{authError.message}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {authError.unauthorizedHost && (
+                <button
+                  type="button"
+                  onClick={() => handleCopyAuthHost(authError.unauthorizedHost!)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 font-mono font-semibold bg-white border border-amber-300 rounded-md hover:bg-amber-100 cursor-pointer"
+                >
+                  {copiedHost ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedHost ? 'Copied Domain' : `Copy ${authError.unauthorizedHost}`}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setAuthError(null)}
+                aria-label="Dismiss authentication message"
+                className="p-1.5 text-amber-800 hover:bg-amber-100 rounded-md cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {user && !user.emailVerified && (
+        <div className="no-print bg-slate-900 text-slate-100 px-6 py-2.5 text-xs text-center">
+          Please verify your Google account email ({user.email}) on project {FIREBASE_PROJECT_ID} to access private consignee dashboards.
+        </div>
+      )}
 
       <div className="flex-1">
         {viewMode === 'admin' && adminUnlocked ? (
           <AdminConsole
             user={user}
             authReady={authReady}
+            authBusy={authBusy}
             carrierProfile={carrierProfile}
             shipments={adminShipments}
             activeBundle={activeAdminBundle}
@@ -893,6 +1049,7 @@ export function AppContent() {
             onPreviewCustomerLink={handlePreviewCustomerLink}
             onUpdatePasscodeHash={handleUpdatePasscodeHash}
             onUpdateCustomerResponse={handleAdminUpdateCustomerResponse}
+            onTriggerSignIn={() => handleSignIn(false)}
             onLockAdmin={handleExitAdmin}
           />
         ) : (
@@ -900,6 +1057,7 @@ export function AppContent() {
             carrierProfile={carrierProfile}
             user={user}
             authReady={authReady}
+            authBusy={authBusy}
             pageMode={user && user.emailVerified ? customerPage : 'homepage'}
             onChangePageMode={setCustomerPage}
             preview={activeCustomerPreview}
@@ -915,17 +1073,19 @@ export function AppContent() {
             }
             savedCodes={savedCodes}
             savedShipmentPreviews={savedShipmentPreviews}
+            showcaseCloudPreviews={showcaseCloudPreviews}
             loading={trackedLoading}
             dossierLoading={dossierLoading}
             lookupError={lookupError}
             onLookupTrackingCode={handleLookupTrackingCode}
             onToggleSaveCode={handleToggleSaveCode}
             onSubmitCustomerDecision={handleSubmitCustomerDecision}
+            onTriggerSignIn={() => handleSignIn(true)}
           />
         )}
       </div>
 
-      <footer className="no-print border-t border-slate-200 bg-white mt-12">
+      <footer className="no-print border-t border-slate-200 bg-white mt-14">
         <div className="max-w-[1280px] mx-auto px-6 py-6 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-slate-500">
           <span>
             © 2026 {carrierProfile.legalName} · {carrierProfile.berlinHqAddress}

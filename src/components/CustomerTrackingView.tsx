@@ -29,7 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import { RECENT_ENROUTE_SLIDES, ROAD_PHOTO_LIBRARY, interpolatePosition } from '../data/presets';
-import { signInWithGoogle, signOutUser } from '../firebase';
+import { signOutUser } from '../firebase';
 import type {
   CarrierProfile,
   CheckpointCheckStatus,
@@ -51,6 +51,7 @@ interface CustomerTrackingViewProps {
   carrierProfile: CarrierProfile;
   user: User | null;
   authReady: boolean;
+  authBusy: boolean;
   pageMode: CustomerPageMode;
   onChangePageMode: (mode: CustomerPageMode) => void;
   preview: ShipmentPreview | null;
@@ -59,6 +60,7 @@ interface CustomerTrackingViewProps {
   customerResponse: CustomerResponseRecord | null;
   savedCodes: string[];
   savedShipmentPreviews: Record<string, ShipmentPreview>;
+  showcaseCloudPreviews: Record<string, ShipmentPreview>;
   loading: boolean;
   dossierLoading: boolean;
   lookupError: string | null;
@@ -68,40 +70,47 @@ interface CustomerTrackingViewProps {
     decision: 'pay_clearance' | 'wait_30_days' | 'acknowledge_checkup',
     note: string,
   ) => Promise<void>;
+  onTriggerSignIn: () => void;
 }
 
 const STATUS_DISPLAY: Record<
   ShipmentStatus,
-  { label: string; colorClass: string; Icon: typeof Truck }
+  { label: string; colorClass: string; darkColorClass: string; Icon: typeof Truck }
 > = {
   dispatched: {
     label: 'Dispatched from Origin Hub',
     colorClass: 'text-sky-700',
+    darkColorClass: 'text-sky-300',
     Icon: Package,
   },
   in_transit: {
     label: 'In Transit on Corridor',
     colorClass: 'text-emerald-700',
+    darkColorClass: 'text-emerald-300',
     Icon: Truck,
   },
   paused: {
     label: 'Transit Paused at Checkpoint',
     colorClass: 'text-amber-700',
+    darkColorClass: 'text-amber-300',
     Icon: PauseCircle,
   },
   customs_hold: {
     label: 'Security & Clearance Hold',
     colorClass: 'text-red-700',
+    darkColorClass: 'text-red-300',
     Icon: AlertTriangle,
   },
   out_for_delivery: {
     label: 'Out for Final Delivery',
     colorClass: 'text-sky-700',
+    darkColorClass: 'text-sky-300',
     Icon: Truck,
   },
   delivered: {
     label: 'Delivered & Signed',
     colorClass: 'text-emerald-700',
+    darkColorClass: 'text-emerald-300',
     Icon: CheckCircle2,
   },
 };
@@ -145,6 +154,7 @@ export function CustomerTrackingView({
   carrierProfile,
   user,
   authReady,
+  authBusy,
   pageMode,
   onChangePageMode,
   preview,
@@ -153,18 +163,19 @@ export function CustomerTrackingView({
   customerResponse,
   savedCodes,
   savedShipmentPreviews,
+  showcaseCloudPreviews,
   loading,
   dossierLoading,
   lookupError,
   onLookupTrackingCode,
   onToggleSaveCode,
   onSubmitCustomerDecision,
+  onTriggerSignIn,
 }: CustomerTrackingViewProps) {
   const [searchCode, setSearchCode] = useState(preview?.trackingNumber || '');
   const [copiedLink, setCopiedLink] = useState(false);
   const [lightboxUpdate, setLightboxUpdate] = useState<RoadUpdateItem | null>(null);
   const [showBolModal, setShowBolModal] = useState(false);
-  const [authBusy, setAuthBusy] = useState(false);
   const [slideOffset, setSlideOffset] = useState(0);
   const [liveSimMiles, setLiveSimMiles] = useState<number | null>(null);
   const [decisionNote, setDecisionNote] = useState('');
@@ -177,7 +188,7 @@ export function CustomerTrackingView({
     setLiveSimMiles(null);
   }, [preview?.trackingNumber, preview?.distanceCoveredMiles]);
 
-  // Smooth live corridor movement updates while shipment is actively moving
+  // Smooth live corridor movement updates while shipment is actively in motion
   useEffect(() => {
     if (
       !preview ||
@@ -223,19 +234,9 @@ export function CustomerTrackingView({
     try {
       await navigator.clipboard.writeText(url);
       setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2200);
+      window.setTimeout(() => setCopiedLink(false), 2200);
     } catch {
       setCopiedLink(false);
-    }
-  };
-
-  const handleSignIn = async () => {
-    setAuthBusy(true);
-    try {
-      await signInWithGoogle();
-      onChangePageMode('dashboard');
-    } finally {
-      setAuthBusy(false);
     }
   };
 
@@ -313,6 +314,132 @@ export function CustomerTrackingView({
     },
   ];
 
+  // Shared Unified 4-Column Telemetry Strip with Integrated Progress Bar
+  const renderUnifiedTelemetryBand = (activePreview: ShipmentPreview) => (
+    <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+      <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+        <div className="p-5">
+          <p className="text-xs font-medium text-slate-500">Distance Covered</p>
+          <p className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
+            {Math.round(displayedMiles).toLocaleString()} mi
+          </p>
+          <p className="mt-1 text-xs text-slate-500 font-mono tabular-nums">
+            of {activePreview.totalDistanceMiles.toLocaleString()} mi corridor
+          </p>
+        </div>
+        <div className="p-5">
+          <p className="text-xs font-medium text-slate-500">Remaining Distance</p>
+          <p className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
+            {Math.round(remainingMiles).toLocaleString()} mi
+          </p>
+          <p className="mt-1 text-xs text-slate-500 tabular-nums">
+            {previewPct.toFixed(1)}% route completed
+          </p>
+        </div>
+        <div className="p-5">
+          <p className="text-xs font-medium text-slate-500">Time Before Arrival</p>
+          <p className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-sky-700">
+            {timeBeforeArrival}
+          </p>
+          <p className="mt-1 text-xs text-slate-500 font-mono truncate">
+            ETA {activePreview.estimatedArrival}
+          </p>
+        </div>
+        <div className="p-5">
+          <p className="text-xs font-medium text-slate-500">Corridor Velocity & State</p>
+          <p className={`mt-1.5 text-lg font-bold ${statusMeta?.colorClass || 'text-slate-900'}`}>
+            {activePreview.isPaused ||
+            activePreview.status === 'delivered' ||
+            activePreview.status === 'customs_hold'
+              ? '0 mph'
+              : `${activePreview.speedMph} mph`}
+          </p>
+          <p className="mt-1 text-xs text-slate-600 truncate">
+            {statusMeta?.label || activePreview.status}
+          </p>
+        </div>
+      </div>
+      <div className="h-1.5 w-full bg-slate-100">
+        <div
+          className={`h-full transition-all duration-300 ${
+            activePreview.status === 'customs_hold'
+              ? 'bg-red-600'
+              : activePreview.isPaused
+                ? 'bg-amber-500'
+                : 'bg-slate-900'
+          }`}
+          style={{ width: `${previewPct}%` }}
+        />
+      </div>
+    </section>
+  );
+
+  // Shared Route Milestone Rail
+  const renderMilestoneRail = (activePreview: ShipmentPreview) => (
+    <section className="bg-white border border-slate-200 rounded-2xl p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div>
+          <h2 className="text-sm font-bold text-slate-900">
+            Live Corridor Checkpoints ({activePreview.originLabel} → {activePreview.destinationCityState})
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5 truncate">
+            Active telemetry: {activePreview.currentLocationLabel}
+          </p>
+        </div>
+        <span className="text-xs font-mono tabular-nums text-slate-500">
+          {activePreview.checkpoints.length} route checkpoints
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        {activePreview.checkpoints.map((cp, idx) => {
+          const cleared = displayedMiles >= cp.mileMarker;
+          const nextCp = activePreview.checkpoints[idx + 1];
+          const isCurrentLeg = cleared && nextCp && displayedMiles < nextCp.mileMarker;
+          const isHold = cp.checkStatus === 'hold';
+          const isInspection = cp.checkStatus === 'inspection';
+          return (
+            <div
+              key={cp.id}
+              className={`rounded-xl border p-3.5 text-xs transition-colors ${
+                isHold
+                  ? 'bg-red-50 border-red-200 text-red-950'
+                  : isCurrentLeg
+                    ? 'bg-sky-50 border-sky-300 text-sky-950'
+                    : cleared
+                      ? 'bg-emerald-50/60 border-emerald-200 text-emerald-950'
+                      : 'bg-slate-50 border-slate-200 text-slate-600'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-900 truncate">
+                  {idx + 1}. {cp.city}, {cp.state}
+                </span>
+                {isHold ? (
+                  <AlertTriangle className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                ) : isInspection ? (
+                  <ShieldAlert className="w-3.5 h-3.5 text-sky-700 shrink-0" />
+                ) : cleared ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                ) : (
+                  <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                )}
+              </div>
+              <p className="text-[11px] font-mono tabular-nums opacity-80 mt-1">
+                Mile {cp.mileMarker.toLocaleString()} ·{' '}
+                {cp.checkStatus
+                  ? CHECKPOINT_STATUS_DISPLAY[cp.checkStatus].label
+                  : cleared
+                    ? 'Cleared'
+                    : 'Scheduled'}
+              </p>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+
   // Shared Search Bar Form Block
   const renderSearchBar = (compact = false) => (
     <form onSubmit={handleSubmit} className="space-y-2.5">
@@ -321,7 +448,7 @@ export function CustomerTrackingView({
           Enter Dispatch Tracking Number
         </label>
       )}
-      <div className="flex flex-col sm:flex-row gap-2.5">
+      <div className="flex flex-col sm:flex-row gap-2">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
@@ -348,37 +475,37 @@ export function CustomerTrackingView({
   // ---------------------------------------------------------------------------
   if (pageMode === 'dashboard' && isSignedIn && user) {
     return (
-      <main className="no-print max-w-[1280px] mx-auto px-6 py-8 space-y-6">
+      <main className="no-print max-w-[1320px] mx-auto px-6 py-8 space-y-6">
         {/* Dashboard Header Shell */}
-        <section className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+        <section className="bg-slate-950 text-white rounded-2xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div className="space-y-1">
-            <div className="flex items-center gap-2 text-xs font-medium text-sky-700">
+            <div className="flex items-center gap-2 text-xs font-medium text-sky-300">
               <LayoutDashboard className="w-3.5 h-3.5 shrink-0" />
-              <span>Consignee Client Dashboard · Cross-Device Sync Active</span>
+              <span>Consignee Client Dashboard · Real-Time Cloud Sync</span>
             </div>
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+            <h1 className="text-2xl font-bold tracking-tight">
               Welcome back, {user.displayName || user.email}
             </h1>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-300">
               {user.email} · {savedCodes.length} saved{' '}
-              {savedCodes.length === 1 ? 'consignment' : 'consignments'} synced across your devices
+              {savedCodes.length === 1 ? 'consignment' : 'consignments'} synchronized across devices
             </p>
           </div>
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full lg:w-auto">
-            <div className="min-w-[280px]">{renderSearchBar(true)}</div>
+            <div className="min-w-[290px] bg-white rounded-xl p-1.5">{renderSearchBar(true)}</div>
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => onChangePageMode('homepage')}
-                className="px-3.5 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 rounded-lg hover:bg-slate-200 whitespace-nowrap cursor-pointer"
+                className="px-3.5 py-2.5 text-xs font-semibold text-slate-100 bg-slate-800 border border-slate-700 rounded-lg hover:bg-slate-700 whitespace-nowrap cursor-pointer"
               >
                 Public Lookup
               </button>
               <button
                 type="button"
                 onClick={() => signOutUser()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium text-slate-200 border border-slate-700 rounded-lg hover:bg-slate-800 whitespace-nowrap cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 Sign Out
@@ -388,21 +515,19 @@ export function CustomerTrackingView({
         </section>
 
         {/* My Saved Consignments Synced Across Devices */}
-        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                My Tracked Shipments
-              </h2>
+              <h2 className="text-sm font-bold text-slate-900">My Tracked Shipments</h2>
               <p className="text-xs text-slate-500">
-                Every tracking number you inspect or bookmark stays accessible from any signed-in device.
+                Select any consignment below to view live telemetry, security checkups, and dispatch messages.
               </p>
             </div>
             {preview && (
               <button
                 type="button"
                 onClick={() => onToggleSaveCode(preview.trackingNumber)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
                   isSaved
                     ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
                     : 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800'
@@ -424,13 +549,13 @@ export function CustomerTrackingView({
           </div>
 
           {savedCodes.length === 0 ? (
-            <div className="bg-slate-50 border border-slate-200 rounded-lg p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-0.5">
                 <p className="text-sm font-semibold text-slate-900">
                   No saved tracking numbers yet
                 </p>
                 <p className="text-xs text-slate-600">
-                  Search any dispatch code above or save the active consignment to keep it synced here.
+                  Search any dispatch code above or save the active consignment to keep it synced across your devices.
                 </p>
               </div>
               {preview && (
@@ -449,7 +574,9 @@ export function CustomerTrackingView({
                 const item =
                   preview?.trackingNumber === code
                     ? preview
-                    : savedShipmentPreviews[code] || null;
+                    : savedShipmentPreviews[code] ||
+                      showcaseCloudPreviews[code] ||
+                      null;
                 const isSelected = preview?.trackingNumber === code;
                 const pct =
                   item && item.totalDistanceMiles > 0
@@ -533,7 +660,7 @@ export function CustomerTrackingView({
         </section>
 
         {lookupError && (
-          <div className="bg-red-50 border border-red-200 rounded-xl p-5 flex items-start gap-3">
+          <div className="bg-red-50 border border-red-200 rounded-2xl p-5 flex items-start gap-3">
             <AlertTriangle className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
             <div className="space-y-1">
               <h2 className="text-sm font-semibold text-red-900">Tracking Record Unavailable</h2>
@@ -543,7 +670,7 @@ export function CustomerTrackingView({
         )}
 
         {(loading || dossierLoading) && (
-          <div className="bg-white border border-slate-200 rounded-xl p-8 space-y-4 animate-pulse">
+          <div className="bg-white border border-slate-200 rounded-2xl p-8 space-y-4 animate-pulse">
             <div className="h-6 bg-slate-200 rounded w-1/3" />
             <div className="h-72 bg-slate-100 rounded-lg w-full" />
           </div>
@@ -551,48 +678,8 @@ export function CustomerTrackingView({
 
         {!loading && preview && (
           <>
-            {/* Dashboard Top KPI Telemetry Strip */}
-            <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white border border-slate-200 rounded-xl p-4">
-                <p className="text-xs font-medium text-slate-500">Distance Covered</p>
-                <p className="mt-1 text-2xl font-bold font-mono tabular-nums text-slate-900">
-                  {Math.round(displayedMiles).toLocaleString()} mi
-                </p>
-                <p className="mt-0.5 text-xs text-slate-500 font-mono tabular-nums">
-                  of {preview.totalDistanceMiles.toLocaleString()} mi total
-                </p>
-              </div>
-              <div className="bg-white border border-slate-200 rounded-xl p-4">
-                <p className="text-xs font-medium text-slate-500">Remaining Distance</p>
-                <p className="mt-1 text-2xl font-bold font-mono tabular-nums text-slate-900">
-                  {Math.round(remainingMiles).toLocaleString()} mi
-                </p>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  {previewPct.toFixed(1)}% route completed
-                </p>
-              </div>
-              <div className="bg-white border border-slate-200 rounded-xl p-4">
-                <p className="text-xs font-medium text-slate-500">Time Before Arrival</p>
-                <p className="mt-1 text-2xl font-bold font-mono tabular-nums text-sky-700">
-                  {timeBeforeArrival}
-                </p>
-                <p className="mt-0.5 text-xs text-slate-500 font-mono truncate">
-                  {preview.estimatedArrival}
-                </p>
-              </div>
-              <div className="bg-white border border-slate-200 rounded-xl p-4">
-                <p className="text-xs font-medium text-slate-500">Active Consignment Status</p>
-                <p className={`mt-1 text-base font-bold ${statusMeta?.colorClass || 'text-slate-900'}`}>
-                  {statusMeta?.label || preview.status}
-                </p>
-                <p className="mt-1 text-xs text-slate-500 font-mono truncate">
-                  {preview.trackingNumber} ·{' '}
-                  {preview.isPaused || preview.status === 'delivered' || preview.status === 'customs_hold'
-                    ? '0 mph'
-                    : `${preview.speedMph} mph`}
-                </p>
-              </div>
-            </section>
+            {renderUnifiedTelemetryBand(preview)}
+            {renderMilestoneRail(preview)}
 
             {/* Map + Live Summary */}
             <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
@@ -611,27 +698,29 @@ export function CustomerTrackingView({
                 />
               </div>
 
-              <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between gap-5">
+              <div className="lg:col-span-4 bg-slate-950 text-white border border-slate-800 rounded-2xl p-6 flex flex-col justify-between gap-5">
                 <div className="space-y-4">
-                  <div className="pb-4 border-b border-slate-200 space-y-1.5">
+                  <div className="pb-4 border-b border-slate-800 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-slate-500">
+                      <span className="text-xs font-medium text-slate-400">
                         {preview.carrierName}
                       </span>
                       <button
                         type="button"
                         onClick={handleCopyShareLink}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 hover:text-slate-900 cursor-pointer"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-sky-300 hover:text-white cursor-pointer"
                       >
                         <Copy className="w-3.5 h-3.5" />
                         {copiedLink ? 'Copied' : 'Copy Link'}
                       </button>
                     </div>
-                    <h2 className="text-2xl font-bold font-mono tabular-nums text-slate-900">
+                    <h2 className="text-2xl font-bold font-mono tabular-nums tracking-tight">
                       {preview.trackingNumber}
                     </h2>
                     {statusMeta && (
-                      <p className={`inline-flex items-center gap-1.5 text-sm font-semibold ${statusMeta.colorClass}`}>
+                      <p
+                        className={`inline-flex items-center gap-1.5 text-sm font-semibold ${statusMeta.darkColorClass}`}
+                      >
                         <StatusIcon className="w-4 h-4 shrink-0" />
                         {statusMeta.label}
                       </p>
@@ -639,9 +728,9 @@ export function CustomerTrackingView({
                   </div>
 
                   {preview.isPaused && preview.status !== 'delivered' && (
-                    <div className="bg-amber-50 border border-amber-200 rounded-lg p-3.5 text-xs text-amber-900 space-y-1">
-                      <p className="font-semibold flex items-center gap-1.5">
-                        <PauseCircle className="w-4 h-4 text-amber-700 shrink-0" />
+                    <div className="bg-amber-950/60 border border-amber-700/60 rounded-xl p-3.5 text-xs text-amber-100 space-y-1">
+                      <p className="font-semibold flex items-center gap-1.5 text-amber-300">
+                        <PauseCircle className="w-4 h-4 shrink-0" />
                         {HOLD_LABELS[preview.holdCategory]}
                       </p>
                       <p>{preview.pauseReason || 'Held at corridor inspection checkpoint.'}</p>
@@ -649,25 +738,25 @@ export function CustomerTrackingView({
                   )}
 
                   <div className="space-y-2.5 text-sm">
-                    <div className="flex justify-between gap-3 py-1.5 border-b border-slate-100">
-                      <span className="text-xs text-slate-500">Origin</span>
-                      <span className="font-medium text-slate-900 text-right">{preview.originLabel}</span>
+                    <div className="flex justify-between gap-3 py-1.5 border-b border-slate-800/80">
+                      <span className="text-xs text-slate-400">Origin</span>
+                      <span className="font-medium text-white text-right">{preview.originLabel}</span>
                     </div>
-                    <div className="flex justify-between gap-3 py-1.5 border-b border-slate-100">
-                      <span className="text-xs text-slate-500">Delivery Address</span>
-                      <span className="font-medium text-slate-900 text-right">
+                    <div className="flex justify-between gap-3 py-1.5 border-b border-slate-800/80">
+                      <span className="text-xs text-slate-400">Delivery Address</span>
+                      <span className="font-medium text-white text-right">
                         {dossier?.destinationStreetAddress || preview.destinationCityState}
                       </span>
                     </div>
-                    <div className="flex justify-between gap-3 py-1.5 border-b border-slate-100">
-                      <span className="text-xs text-slate-500">Assigned Unit</span>
-                      <span className="font-medium text-slate-900 text-right">
+                    <div className="flex justify-between gap-3 py-1.5 border-b border-slate-800/80">
+                      <span className="text-xs text-slate-400">Assigned Unit</span>
+                      <span className="font-medium text-white text-right">
                         {dossier?.vehicleUnit || 'Assigned Line-Haul Unit'}
                       </span>
                     </div>
-                    <div className="flex justify-between gap-3 py-1.5 border-b border-slate-100">
-                      <span className="text-xs text-slate-500">Live Coordinates</span>
-                      <span className="font-mono tabular-nums text-xs text-slate-800 text-right">
+                    <div className="flex justify-between gap-3 py-1.5 border-b border-slate-800/80">
+                      <span className="text-xs text-slate-400">Live Coordinates</span>
+                      <span className="font-mono tabular-nums text-xs text-slate-200 text-right">
                         {liveGeoPos
                           ? `${liveGeoPos.lat.toFixed(3)}°N, ${
                               liveGeoPos.lng >= 0
@@ -678,8 +767,8 @@ export function CustomerTrackingView({
                       </span>
                     </div>
                     <div className="flex justify-between gap-3 py-1.5">
-                      <span className="text-xs text-slate-500">Scheduled Arrival</span>
-                      <span className="font-mono tabular-nums text-xs font-semibold text-slate-900 text-right">
+                      <span className="text-xs text-slate-400">Scheduled Arrival</span>
+                      <span className="font-mono tabular-nums text-xs font-semibold text-white text-right">
                         {preview.estimatedArrival}
                       </span>
                     </div>
@@ -690,7 +779,7 @@ export function CustomerTrackingView({
                   <button
                     type="button"
                     onClick={() => setShowBolModal(true)}
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 cursor-pointer"
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-950 bg-white rounded-lg hover:bg-slate-100 cursor-pointer"
                   >
                     <FileText className="w-4 h-4" />
                     View Official Bill of Lading
@@ -703,7 +792,7 @@ export function CustomerTrackingView({
             {dossier ? (
               <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
                 {/* Security Checkup & Consignment Manifest */}
-                <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between gap-5">
+                <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-between gap-5">
                   <div className="space-y-5">
                     <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
                       <div>
@@ -762,14 +851,14 @@ export function CustomerTrackingView({
                       </div>
                     </div>
 
-                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-1.5 text-xs text-slate-700">
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-1.5 text-xs text-slate-700">
                       <p className="font-semibold text-slate-900">Security Checkup Findings</p>
                       <p className="leading-relaxed">{dossier.securityCheckNote}</p>
                     </div>
                   </div>
 
                   {dossier.deliveryInstructions && (
-                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 text-xs text-slate-700">
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs text-slate-700">
                       <span className="font-semibold text-slate-900">Delivery Handling Notes: </span>
                       {dossier.deliveryInstructions}
                     </div>
@@ -777,7 +866,7 @@ export function CustomerTrackingView({
                 </div>
 
                 {/* Clearance Options & Customer Interaction Panel */}
-                <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between gap-5">
+                <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-between gap-5">
                   <div className="space-y-4">
                     <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200">
                       <div>
@@ -802,7 +891,7 @@ export function CustomerTrackingView({
 
                     <div className="text-xs text-slate-700 space-y-2">
                       <p className="font-semibold text-slate-900">Clearance & Release Requirements</p>
-                      <p className="whitespace-pre-line leading-relaxed bg-slate-50 border border-slate-200 rounded-lg p-3">
+                      <p className="whitespace-pre-line leading-relaxed bg-slate-50 border border-slate-200 rounded-xl p-3.5">
                         {dossier.releaseRequirements ||
                           'No outstanding road clearance fees or inspection documents required.'}
                       </p>
@@ -810,10 +899,8 @@ export function CustomerTrackingView({
 
                     {hasHoldOrFee && !dossier.clearancePaid ? (
                       <div className="space-y-3 pt-1">
-                        <div className="text-xs text-slate-700 bg-amber-50 border border-amber-200 rounded-lg p-3.5 space-y-1">
-                          <p className="font-semibold text-amber-950">
-                            Select Resolution Option
-                          </p>
+                        <div className="text-xs text-slate-700 bg-amber-50 border border-amber-200 rounded-xl p-3.5 space-y-1">
+                          <p className="font-semibold text-amber-950">Select Resolution Option</p>
                           <p>
                             Confirm immediate settlement of{' '}
                             <span className="font-mono font-semibold">
@@ -835,7 +922,11 @@ export function CustomerTrackingView({
                           className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg"
                         />
 
-                        <div className={`grid grid-cols-1 ${dossier.allowWaitReviewOption ? 'sm:grid-cols-2' : ''} gap-2.5`}>
+                        <div
+                          className={`grid grid-cols-1 ${
+                            dossier.allowWaitReviewOption ? 'sm:grid-cols-2' : ''
+                          } gap-2.5`}
+                        >
                           <button
                             type="button"
                             disabled={submittingDecision}
@@ -872,7 +963,7 @@ export function CustomerTrackingView({
                           type="button"
                           disabled={submittingDecision}
                           onClick={() => handleDecision('acknowledge_checkup')}
-                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 bg-slate-100 border border-slate-300 rounded-lg hover:bg-slate-200 cursor-pointer disabled:opacity-60"
+                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-slate-800 bg-slate-100 border border-slate-300 rounded-lg hover:bg-slate-200 cursor-pointer disabled:opacity-60"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
                           Send Delivery Confirmation / Receiving Note
@@ -881,7 +972,7 @@ export function CustomerTrackingView({
                     )}
 
                     {customerResponse && (
-                      <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3.5 text-xs text-emerald-950 space-y-1">
+                      <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 text-xs text-emerald-950 space-y-1">
                         <p className="font-semibold">
                           {customerResponse.decision === 'pay_clearance'
                             ? `Clearance settlement logged ($${dossier.clearanceFeeUsd.toLocaleString()})`
@@ -896,7 +987,7 @@ export function CustomerTrackingView({
                           Status: {DISPATCH_REPLY_LABELS[customerResponse.adminStatus]}
                         </p>
                         {customerResponse.adminReply && (
-                          <p className="text-xs text-slate-800 bg-white/80 border border-emerald-200 rounded p-2 mt-1">
+                          <p className="text-xs text-slate-800 bg-white border border-emerald-200 rounded-lg p-2.5 mt-1">
                             Dispatch Desk: {customerResponse.adminReply}
                           </p>
                         )}
@@ -913,21 +1004,25 @@ export function CustomerTrackingView({
                 </div>
               </section>
             ) : (
-              <section className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-600">
+              <section className="bg-white border border-slate-200 rounded-2xl p-6 text-sm text-slate-600">
                 Consignment security manifest details are synchronizing for tracking number{' '}
-                <span className="font-mono font-semibold text-slate-900">{preview.trackingNumber}</span>.
+                <span className="font-mono font-semibold text-slate-900">
+                  {preview.trackingNumber}
+                </span>
+                .
               </section>
             )}
 
             {/* Route Stops & Checkup Timeline */}
-            <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
               <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
                 <div>
                   <h2 className="text-lg font-bold text-slate-900">
                     Corridor Stops & Security Checkpoints
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Stop-by-stop mileage and inspection verification from {preview.originLabel} to {preview.destinationCityState}.
+                    Stop-by-stop mileage and inspection verification from {preview.originLabel} to{' '}
+                    {preview.destinationCityState}.
                   </p>
                 </div>
               </div>
@@ -953,22 +1048,26 @@ export function CustomerTrackingView({
                           : CHECKPOINT_STATUS_DISPLAY.pending;
                       return (
                         <tr key={cp.id} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="py-3.5 px-6 font-medium text-slate-900 whitespace-nowrap">
+                          <td className="py-3 px-6 font-medium text-slate-900 whitespace-nowrap">
                             <span className="inline-flex items-center gap-2">
                               <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                               {cp.city}, {cp.state}
                             </span>
                           </td>
-                          <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
                             {cp.mileMarker.toLocaleString()} mi
                           </td>
-                          <td className="py-3.5 px-4 font-mono tabular-nums text-xs text-slate-500 whitespace-nowrap">
+                          <td className="py-3 px-4 font-mono tabular-nums text-xs text-slate-500 whitespace-nowrap">
                             {cp.lat.toFixed(2)}°N,{' '}
-                            {cp.lng >= 0 ? `${cp.lng.toFixed(2)}°E` : `${Math.abs(cp.lng).toFixed(2)}°W`}
+                            {cp.lng >= 0
+                              ? `${cp.lng.toFixed(2)}°E`
+                              : `${Math.abs(cp.lng).toFixed(2)}°W`}
                           </td>
-                          <td className="py-3.5 px-4 text-slate-600">{cp.note}</td>
-                          <td className="py-3.5 px-6 text-right whitespace-nowrap">
-                            <span className={`inline-flex items-center gap-1 text-xs font-semibold ${checkMeta.className}`}>
+                          <td className="py-3 px-4 text-slate-600">{cp.note}</td>
+                          <td className="py-3 px-6 text-right whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center gap-1 text-xs font-semibold ${checkMeta.className}`}
+                            >
                               {cp.checkStatus === 'hold' ? (
                                 <AlertTriangle className="w-3.5 h-3.5" />
                               ) : passed || cp.checkStatus === 'cleared' ? (
@@ -995,7 +1094,7 @@ export function CustomerTrackingView({
                     Checkpoint Feed & Location Photography
                   </h2>
                   <p className="text-sm text-slate-600 mt-0.5">
-                    Verified visual dispatches logged along the route.
+                    Verified visual dispatches logged along the corridor.
                   </p>
                 </div>
                 <span className="text-xs font-mono tabular-nums text-slate-500">
@@ -1004,7 +1103,7 @@ export function CustomerTrackingView({
               </div>
 
               {roadUpdates.length === 0 ? (
-                <div className="bg-white border border-slate-200 rounded-xl p-8 text-center">
+                <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
                   <Camera className="w-6 h-6 text-slate-400 mx-auto mb-2" />
                   <p className="text-sm font-medium text-slate-700">
                     No checkpoint photographs have been posted for this consignment yet.
@@ -1017,7 +1116,7 @@ export function CustomerTrackingView({
                     .map((upd) => (
                       <article
                         key={upd.id}
-                        className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col"
+                        className="bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col"
                       >
                         <button
                           type="button"
@@ -1055,14 +1154,17 @@ export function CustomerTrackingView({
             onClick={() => setLightboxUpdate(null)}
           >
             <div
-              className="max-w-3xl w-full bg-white rounded-xl overflow-hidden border border-slate-200"
+              className="max-w-3xl w-full bg-white rounded-2xl overflow-hidden border border-slate-200"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-4">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">{lightboxUpdate.locationLabel}</h3>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {lightboxUpdate.locationLabel}
+                  </h3>
                   <p className="text-xs font-mono text-slate-500">
-                    Mile {lightboxUpdate.mileMarker.toLocaleString()} · {lightboxUpdate.timestampLabel}
+                    Mile {lightboxUpdate.mileMarker.toLocaleString()} ·{' '}
+                    {lightboxUpdate.timestampLabel}
                   </p>
                 </div>
                 <button
@@ -1100,39 +1202,61 @@ export function CustomerTrackingView({
   }
 
   // ---------------------------------------------------------------------------
-  // PUBLIC HOMEPAGE VIEW (Lookup + Route Preview + Sign-In Gateway)
+  // PUBLIC HOMEPAGE VIEW (Lookup + Live Route Preview + Strategic Sign-In Gateway)
   // ---------------------------------------------------------------------------
   return (
-    <main className="no-print max-w-[1280px] mx-auto px-6 py-8 space-y-8">
-      {/* Hero Banner with Tracking Search */}
+    <main className="no-print max-w-[1320px] mx-auto px-6 py-8 space-y-8">
+      {/* Architectural Hero & Lookup Command */}
       <section
         id="track-overview"
-        className="relative rounded-xl overflow-hidden border border-slate-800 bg-slate-950 text-white"
+        className="relative rounded-2xl overflow-hidden border border-slate-800 bg-slate-950 text-white"
       >
         <div className="absolute inset-0">
           <SafeImage
             src={ROAD_PHOTO_LIBRARY[0].imageUrl}
             alt="Berlin freight dispatch headquarters"
-            className="w-full h-full object-cover opacity-35"
+            className="w-full h-full object-cover opacity-30"
           />
-          <div className="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-950/90 to-slate-900/75" />
+          <div className="absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-950/92 to-slate-900/75" />
         </div>
 
-        <div className="relative p-7 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-          <div className="lg:col-span-7 space-y-3">
-            <p className="text-xs font-medium text-sky-300">
-              {carrierProfile.legalName} · {carrierProfile.berlinHqAddress}
-            </p>
-            <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-white [text-wrap:balance]">
+        <div className="relative p-7 sm:p-10 lg:p-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-7 space-y-4">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-sky-300 font-medium">
+              <span>{carrierProfile.legalName}</span>
+              <span aria-hidden="true">·</span>
+              <span>{carrierProfile.berlinHqAddress}</span>
+            </div>
+            <h1 className="text-[clamp(1.9rem,3.4vw,3rem)] font-bold tracking-tight leading-[1.12] text-white [text-wrap:balance]">
               Transatlantic & US Interstate Consignment Tracking
             </h1>
             <p className="text-sm sm:text-base text-slate-300 max-w-2xl leading-relaxed">
-              Enter your unique tracking number to preview live corridor distance and transit checkpoints, or sign in with Google to open your personal dashboard for verified street delivery details, security checkups, and clearance options.
+              Search your tracking code to inspect live corridor mileage, ETA, and customs checkpoints. Sign in with Google to open your personal dashboard for delivery addresses, security audits, clearance options, and dispatch replies.
             </p>
           </div>
 
-          <div className="lg:col-span-5 bg-white/95 backdrop-blur text-slate-900 rounded-xl p-5 border border-slate-200 space-y-3">
+          <div className="lg:col-span-5 bg-white text-slate-900 rounded-2xl p-5 sm:p-6 border border-slate-200 space-y-4">
             {renderSearchBar(false)}
+
+            <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-slate-500">Quick inspect:</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {RECENT_ENROUTE_SLIDES.map((s) => (
+                  <button
+                    key={s.preview.trackingNumber}
+                    type="button"
+                    onClick={() => onLookupTrackingCode(s.preview.trackingNumber)}
+                    className={`px-2 py-1 font-mono text-[11px] font-semibold rounded border transition-colors cursor-pointer ${
+                      preview?.trackingNumber === s.preview.trackingNumber
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-400'
+                    }`}
+                  >
+                    {s.preview.trackingNumber}
+                  </button>
+                ))}
+              </div>
+            </div>
 
             {isSignedIn && (
               <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-2 text-xs">
@@ -1153,23 +1277,21 @@ export function CustomerTrackingView({
         </div>
       </section>
 
-      {/* Active En-Route Showcase Carousel */}
+      {/* Live Cloud-Synced Active Corridor Showcase */}
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-4">
           <div>
-            <h2 className="text-base font-bold text-slate-900">
-              Active Corridor Dispatches
-            </h2>
+            <h2 className="text-base font-bold text-slate-900">Active Corridor Dispatches</h2>
             <p className="text-xs text-slate-500">
-              Select a live consignment below or search your tracking ID above.
+              Select a consignment corridor below or search your tracking code above.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() =>
-                setSlideOffset((o) =>
-                  (o - 1 + RECENT_ENROUTE_SLIDES.length) % RECENT_ENROUTE_SLIDES.length,
+                setSlideOffset(
+                  (o) => (o - 1 + RECENT_ENROUTE_SLIDES.length) % RECENT_ENROUTE_SLIDES.length,
                 )
               }
               aria-label="Previous corridor"
@@ -1192,8 +1314,12 @@ export function CustomerTrackingView({
           {RECENT_ENROUTE_SLIDES.map((_, idx) => {
             const slide =
               RECENT_ENROUTE_SLIDES[(idx + slideOffset) % RECENT_ENROUTE_SLIDES.length];
-            const p = slide.preview;
-            const pct = Math.round((p.distanceCoveredMiles / p.totalDistanceMiles) * 100);
+            const p =
+              showcaseCloudPreviews[slide.preview.trackingNumber] || slide.preview;
+            const pct =
+              p.totalDistanceMiles > 0
+                ? Math.round((p.distanceCoveredMiles / p.totalDistanceMiles) * 100)
+                : 0;
             const isSelected = preview?.trackingNumber === p.trackingNumber;
             const thumb =
               slide.roadUpdates[slide.roadUpdates.length - 1]?.imageUrl ||
@@ -1203,20 +1329,20 @@ export function CustomerTrackingView({
                 key={p.trackingNumber}
                 type="button"
                 onClick={() => onLookupTrackingCode(p.trackingNumber)}
-                className={`text-left bg-white border rounded-xl overflow-hidden transition-colors cursor-pointer flex flex-col ${
+                className={`text-left bg-white border rounded-2xl overflow-hidden transition-colors cursor-pointer flex flex-col ${
                   isSelected
                     ? 'border-slate-900 ring-1 ring-slate-900'
                     : 'border-slate-200 hover:border-slate-400'
                 }`}
               >
-                <div className="relative h-28 w-full bg-slate-900">
+                <div className="relative h-32 w-full bg-slate-900">
                   <SafeImage
                     src={thumb}
                     alt={`${p.originLabel} to ${p.destinationCityState}`}
                     className="w-full h-full object-cover opacity-85"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/25 to-transparent" />
-                  <div className="absolute bottom-2.5 left-3.5 right-3.5 flex items-center justify-between text-xs text-white font-mono tabular-nums">
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/30 to-transparent" />
+                  <div className="absolute bottom-2.5 left-4 right-4 flex items-center justify-between text-xs text-white font-mono tabular-nums">
                     <span className="font-bold">{p.trackingNumber}</span>
                     <span>{pct}% complete</span>
                   </div>
@@ -1239,7 +1365,7 @@ export function CustomerTrackingView({
       </section>
 
       {lookupError && (
-        <div className="bg-red-50 border border-red-200 rounded-xl p-5 flex items-start gap-3">
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-5 flex items-start gap-3">
           <AlertTriangle className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
           <div className="space-y-1">
             <h2 className="text-sm font-semibold text-red-900">Tracking Record Unavailable</h2>
@@ -1249,7 +1375,7 @@ export function CustomerTrackingView({
       )}
 
       {loading && (
-        <div className="bg-white border border-slate-200 rounded-xl p-8 space-y-4 animate-pulse">
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 space-y-4 animate-pulse">
           <div className="h-6 bg-slate-200 rounded w-1/3" />
           <div className="h-64 bg-slate-100 rounded-lg w-full" />
         </div>
@@ -1257,99 +1383,10 @@ export function CustomerTrackingView({
 
       {!loading && preview && (
         <>
-          {/* Public Preview Telemetry Strip & Milestone Progression */}
-          <section className="space-y-4">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white border border-slate-200 rounded-xl p-4">
-                <p className="text-xs font-medium text-slate-500">Distance Covered</p>
-                <p className="mt-1 text-2xl font-bold font-mono tabular-nums text-slate-900">
-                  {Math.round(displayedMiles).toLocaleString()} mi
-                </p>
-                <p className="mt-0.5 text-xs text-slate-500 font-mono tabular-nums">
-                  of {preview.totalDistanceMiles.toLocaleString()} mi total
-                </p>
-              </div>
-              <div className="bg-white border border-slate-200 rounded-xl p-4">
-                <p className="text-xs font-medium text-slate-500">Remaining Distance</p>
-                <p className="mt-1 text-2xl font-bold font-mono tabular-nums text-slate-900">
-                  {Math.round(remainingMiles).toLocaleString()} mi
-                </p>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  {previewPct.toFixed(1)}% route completed
-                </p>
-              </div>
-              <div className="bg-white border border-slate-200 rounded-xl p-4">
-                <p className="text-xs font-medium text-slate-500">Time Before Arrival</p>
-                <p className="mt-1 text-2xl font-bold font-mono tabular-nums text-sky-700">
-                  {timeBeforeArrival}
-                </p>
-                <p className="mt-0.5 text-xs text-slate-500 font-mono truncate">
-                  {preview.estimatedArrival}
-                </p>
-              </div>
-              <div className="bg-white border border-slate-200 rounded-xl p-4">
-                <p className="text-xs font-medium text-slate-500">Live Corridor Speed</p>
-                <p className="mt-1 text-2xl font-bold font-mono tabular-nums text-slate-900">
-                  {preview.isPaused || preview.status === 'delivered' || preview.status === 'customs_hold'
-                    ? '0 mph'
-                    : `${preview.speedMph} mph`}
-                </p>
-                <p className="mt-0.5 text-xs text-slate-500 truncate">
-                  {statusMeta?.label || preview.status}
-                </p>
-              </div>
-            </div>
+          {renderUnifiedTelemetryBand(preview)}
+          {renderMilestoneRail(preview)}
 
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <span className="text-xs font-bold text-slate-900">
-                  Live Corridor Checkpoints ({preview.originLabel} → {preview.destinationCityState})
-                </span>
-                <span className="text-xs font-mono text-slate-500 truncate">
-                  {preview.currentLocationLabel}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-                {preview.checkpoints.map((cp, idx) => {
-                  const cleared = displayedMiles >= cp.mileMarker;
-                  const nextCp = preview.checkpoints[idx + 1];
-                  const isCurrentLeg = cleared && nextCp && displayedMiles < nextCp.mileMarker;
-                  return (
-                    <div
-                      key={cp.id}
-                      className={`rounded-lg border px-3 py-2 text-xs transition-colors ${
-                        cp.checkStatus === 'hold'
-                          ? 'bg-red-50 border-red-200 text-red-950'
-                          : isCurrentLeg
-                            ? 'bg-sky-50 border-sky-300 text-sky-950'
-                            : cleared
-                              ? 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
-                              : 'bg-slate-50 border-slate-200 text-slate-500'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1 font-mono text-[11px]">
-                        <span className="font-semibold">
-                          {idx + 1}. {cp.city}, {cp.state}
-                        </span>
-                        {cp.checkStatus === 'hold' ? (
-                          <AlertTriangle className="w-3.5 h-3.5 text-red-600 shrink-0" />
-                        ) : cleared ? (
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        ) : (
-                          <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        )}
-                      </div>
-                      <p className="text-[11px] font-mono opacity-80 mt-0.5">
-                        Mile {cp.mileMarker.toLocaleString()}
-                      </p>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-
-          {/* Bento Map + Public Preview Card */}
+          {/* Asymmetric Map + High-Contrast Public Dispatch Brief */}
           <section id="route-corridor" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
             <div className="lg:col-span-8 flex flex-col">
               <USRouteMap
@@ -1368,27 +1405,29 @@ export function CustomerTrackingView({
               />
             </div>
 
-            <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between gap-5">
+            <div className="lg:col-span-4 bg-slate-950 text-white border border-slate-800 rounded-2xl p-6 flex flex-col justify-between gap-5">
               <div className="space-y-4">
-                <div className="pb-4 border-b border-slate-200 space-y-1.5">
+                <div className="pb-4 border-b border-slate-800 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-slate-500">
+                    <span className="text-xs font-medium text-slate-400">
                       {preview.carrierName}
                     </span>
                     <button
                       type="button"
                       onClick={handleCopyShareLink}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 hover:text-slate-900 cursor-pointer"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-sky-300 hover:text-white cursor-pointer"
                     >
                       <Copy className="w-3.5 h-3.5" />
                       {copiedLink ? 'Copied' : 'Share Link'}
                     </button>
                   </div>
-                  <h2 className="text-2xl font-bold font-mono tabular-nums text-slate-900">
+                  <h2 className="text-2xl font-bold font-mono tabular-nums tracking-tight">
                     {preview.trackingNumber}
                   </h2>
                   {statusMeta && (
-                    <p className={`inline-flex items-center gap-1.5 text-sm font-semibold ${statusMeta.colorClass}`}>
+                    <p
+                      className={`inline-flex items-center gap-1.5 text-sm font-semibold ${statusMeta.darkColorClass}`}
+                    >
                       <StatusIcon className="w-4 h-4 shrink-0" />
                       {statusMeta.label}
                     </p>
@@ -1396,29 +1435,29 @@ export function CustomerTrackingView({
                 </div>
 
                 {preview.isPaused && preview.status !== 'delivered' && (
-                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-3.5 text-xs text-amber-900 space-y-1">
-                    <p className="font-semibold flex items-center gap-1.5">
-                      <PauseCircle className="w-4 h-4 text-amber-700 shrink-0" />
+                  <div className="bg-amber-950/60 border border-amber-700/60 rounded-xl p-3.5 text-xs text-amber-100 space-y-1">
+                    <p className="font-semibold flex items-center gap-1.5 text-amber-300">
+                      <PauseCircle className="w-4 h-4 shrink-0" />
                       {HOLD_LABELS[preview.holdCategory]}
                     </p>
                     <p>{preview.pauseReason || 'Held at corridor inspection checkpoint.'}</p>
                   </div>
                 )}
 
-                <div className="space-y-3 text-sm">
-                  <div className="flex justify-between gap-3 py-1.5 border-b border-slate-100">
-                    <span className="text-xs text-slate-500">Origin</span>
-                    <span className="font-medium text-slate-900 text-right">{preview.originLabel}</span>
+                <div className="space-y-2.5 text-sm">
+                  <div className="flex justify-between gap-3 py-1.5 border-b border-slate-800/80">
+                    <span className="text-xs text-slate-400">Origin</span>
+                    <span className="font-medium text-white text-right">{preview.originLabel}</span>
                   </div>
-                  <div className="flex justify-between gap-3 py-1.5 border-b border-slate-100">
-                    <span className="text-xs text-slate-500">Destination Area</span>
-                    <span className="font-medium text-slate-900 text-right">
+                  <div className="flex justify-between gap-3 py-1.5 border-b border-slate-800/80">
+                    <span className="text-xs text-slate-400">Destination Area</span>
+                    <span className="font-medium text-white text-right">
                       {preview.destinationCityState}
                     </span>
                   </div>
-                  <div className="flex justify-between gap-3 py-1.5 border-b border-slate-100">
-                    <span className="text-xs text-slate-500">Live Coordinates</span>
-                    <span className="font-mono tabular-nums text-xs text-slate-800 text-right">
+                  <div className="flex justify-between gap-3 py-1.5 border-b border-slate-800/80">
+                    <span className="text-xs text-slate-400">Live Coordinates</span>
+                    <span className="font-mono tabular-nums text-xs text-slate-200 text-right">
                       {liveGeoPos
                         ? `${liveGeoPos.lat.toFixed(3)}°N, ${
                             liveGeoPos.lng >= 0
@@ -1428,42 +1467,67 @@ export function CustomerTrackingView({
                         : '—'}
                     </span>
                   </div>
-                  <div className="flex justify-between gap-3 py-1.5 border-b border-slate-100">
-                    <span className="text-xs text-slate-500">Distance Covered</span>
-                    <span className="font-mono tabular-nums font-semibold text-slate-900 text-right">
-                      {Math.round(displayedMiles).toLocaleString()} /{' '}
-                      {preview.totalDistanceMiles.toLocaleString()} mi
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-3 py-1.5 border-b border-slate-100">
-                    <span className="text-xs text-slate-500">Time Before Arrival</span>
-                    <span className="font-mono tabular-nums text-xs font-bold text-sky-700 text-right">
+                  <div className="flex justify-between gap-3 py-1.5 border-b border-slate-800/80">
+                    <span className="text-xs text-slate-400">Time Before Arrival</span>
+                    <span className="font-mono tabular-nums text-xs font-bold text-sky-300 text-right">
                       {timeBeforeArrival}
                     </span>
                   </div>
                   <div className="flex justify-between gap-3 py-1.5">
-                    <span className="text-xs text-slate-500">Scheduled Arrival</span>
-                    <span className="font-mono tabular-nums text-xs font-semibold text-slate-900 text-right">
+                    <span className="text-xs text-slate-400">Scheduled Arrival</span>
+                    <span className="font-mono tabular-nums text-xs font-semibold text-white text-right">
                       {preview.estimatedArrival}
                     </span>
                   </div>
                 </div>
+
+                {!isSignedIn && (
+                  <div className="bg-slate-900 border border-slate-800 rounded-xl p-3.5 space-y-2 text-xs text-slate-300">
+                    <p className="font-semibold text-white flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                      Client Dashboard Access
+                    </p>
+                    <p className="leading-relaxed text-slate-400">
+                      Sign in with Google to view verified street delivery address, security checkup reports, clearance settlement options, and live checkpoint photos.
+                    </p>
+                  </div>
+                )}
               </div>
 
-              <div className="pt-3 border-t border-slate-200 text-xs text-slate-500">
-                {preview.branchLabel} · {preview.serviceLevel}
-              </div>
+              {!isSignedIn ? (
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={onTriggerSignIn}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-950 bg-white rounded-lg hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  {authBusy ? 'Connecting...' : 'Sign In for Full Controls'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChangePageMode('dashboard');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-950 bg-white rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
+                >
+                  <LayoutDashboard className="w-3.5 h-3.5" />
+                  Open Client Dashboard
+                </button>
+              )}
             </div>
           </section>
 
-          {/* Consignee Account Gateway (Clean Separation Between Public Preview & Signed-In User Dashboard) */}
+          {/* Consignee Account Gateway */}
           <section id="consignee-portal">
             {!authReady ? (
-              <div className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-600">
+              <div className="bg-white border border-slate-200 rounded-2xl p-6 text-sm text-slate-600">
                 Checking consignee session...
               </div>
             ) : !isSignedIn ? (
-              <div className="bg-white border border-slate-200 rounded-xl p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
+              <div className="bg-white border border-slate-200 rounded-2xl p-7 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
                 <div className="space-y-2 max-w-2xl">
                   <div className="flex items-center gap-2 text-slate-900">
                     <Lock className="w-4 h-4 shrink-0" />
@@ -1472,13 +1536,13 @@ export function CustomerTrackingView({
                     </h2>
                   </div>
                   <p className="text-sm text-slate-600 leading-relaxed">
-                    You are currently viewing the public route preview. Sign in with Google to access your private dashboard synced across devices—including verified delivery street addresses, security checkup reports, road clearance options, live checkpoint photography, and your printable Bill of Lading.
+                    Access your private dashboard synced across devices—including verified delivery street addresses, security checkup reports, road clearance options, live checkpoint photography, dispatch desk messages, and your printable Bill of Lading.
                   </p>
                 </div>
                 <button
                   type="button"
                   disabled={authBusy}
-                  onClick={handleSignIn}
+                  onClick={onTriggerSignIn}
                   className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                 >
                   <LogIn className="w-4 h-4" />
@@ -1486,16 +1550,16 @@ export function CustomerTrackingView({
                 </button>
               </div>
             ) : (
-              <div className="bg-slate-900 text-white rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="bg-slate-900 text-white rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <p className="text-xs font-medium text-sky-300">
                     Authenticated Session · {user?.email}
                   </p>
                   <h2 className="text-lg font-bold">
-                    Full Security Checkup, Clearance & Delivery Controls Available
+                    Full Security Checkup, Clearance & Delivery Controls Ready
                   </h2>
                   <p className="text-xs text-slate-300">
-                    Open your personal Client Dashboard to manage saved shipments, review security checkup records, and settle or schedule clearance.
+                    Switch to your personal Client Dashboard to manage saved shipments, review checkup findings, and message the dispatch desk.
                   </p>
                 </div>
                 <button
@@ -1521,7 +1585,7 @@ export function CustomerTrackingView({
           {facilityShowcases.map((loc) => (
             <div
               key={loc.title}
-              className="bg-white border border-slate-200 rounded-xl overflow-hidden"
+              className="bg-white border border-slate-200 rounded-2xl overflow-hidden"
             >
               <div className="aspect-video bg-slate-100">
                 <SafeImage
@@ -1530,7 +1594,7 @@ export function CustomerTrackingView({
                   className="w-full h-full object-cover"
                 />
               </div>
-              <div className="p-3.5">
+              <div className="p-4">
                 <p className="text-xs font-semibold text-slate-900">{loc.title}</p>
                 <p className="text-xs text-slate-500 mt-0.5">{loc.region}</p>
               </div>
@@ -1538,7 +1602,7 @@ export function CustomerTrackingView({
           ))}
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+        <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
             <div className="flex items-center gap-2.5">
               <Building2 className="w-5 h-5 text-slate-900 shrink-0" />
