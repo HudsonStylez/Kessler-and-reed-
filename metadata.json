@@ -1,0 +1,6 @@
+{
+  "name": "Crestline Freight Dispatch",
+  "description": "Private US interstate package dispatch tracking and route simulation portal by Crestline Freight & Courier.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

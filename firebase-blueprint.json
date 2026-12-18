@@ -1,0 +1,231 @@
+{
+  "entities": {
+    "CarrierProfile": {
+      "title": "CarrierProfile",
+      "description": "Customizable international freight carrier branding linking Berlin headquarters with US regional branches.",
+      "type": "object",
+      "properties": {
+        "legalName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "shortName": { "type": "string", "minLength": 2, "maxLength": 50 },
+        "registrationLine": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "berlinHqAddress": { "type": "string", "minLength": 4, "maxLength": 160 },
+        "usBranchSummary": { "type": "string", "minLength": 4, "maxLength": 200 },
+        "dispatchPhone": { "type": "string", "minLength": 4, "maxLength": 60 },
+        "dispatchEmail": { "type": "string", "minLength": 4, "maxLength": 100 },
+        "coverageNote": { "type": "string", "minLength": 4, "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "legalName",
+        "shortName",
+        "registrationLine",
+        "berlinHqAddress",
+        "usBranchSummary",
+        "dispatchPhone",
+        "dispatchEmail",
+        "coverageNote",
+        "updatedAt"
+      ]
+    },
+    "Shipment": {
+      "title": "Shipment",
+      "description": "Public transit preview for a unique tracking ID.",
+      "type": "object",
+      "properties": {
+        "trackingNumber": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[A-Z0-9-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "carrierName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "branchLabel": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "serviceLevel": {
+          "type": "string",
+          "enum": ["Priority Transatlantic Express", "Priority Dedicated", "Express Line Haul", "Standard Private Freight"]
+        },
+        "originLabel": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "destinationCityState": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "totalDistanceMiles": { "type": "number" },
+        "distanceCoveredMiles": { "type": "number" },
+        "speedMph": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["dispatched", "in_transit", "paused", "customs_hold", "out_for_delivery", "delivered"]
+        },
+        "holdCategory": {
+          "type": "string",
+          "enum": ["none", "security_hold", "road_block", "customs_clearance", "review_pending"]
+        },
+        "isPaused": { "type": "boolean" },
+        "pauseReason": { "type": "string", "maxLength": 160 },
+        "estimatedArrival": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "currentLocationLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "checkpoints": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "trackingNumber",
+        "ownerId",
+        "carrierName",
+        "branchLabel",
+        "serviceLevel",
+        "originLabel",
+        "destinationCityState",
+        "totalDistanceMiles",
+        "distanceCoveredMiles",
+        "speedMph",
+        "status",
+        "holdCategory",
+        "isPaused",
+        "pauseReason",
+        "estimatedArrival",
+        "currentLocationLabel",
+        "checkpoints",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateDossier": {
+      "title": "PrivateDossier",
+      "description": "Authenticated consignee dossier gated behind Google Sign-In including clearance fees, release requirements, and 30-day review reshipment pricing.",
+      "type": "object",
+      "properties": {
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "destinationStreetAddress": { "type": "string", "minLength": 4, "maxLength": 180 },
+        "cargoDescription": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "weightLbs": { "type": "number" },
+        "sealNumber": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "vehicleUnit": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "driverAlias": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "billOfLadingNumber": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "deliveryInstructions": { "type": "string", "maxLength": 220 },
+        "holdTitle": { "type": "string", "maxLength": 140 },
+        "clearanceFeeUsd": { "type": "number" },
+        "clearancePaid": { "type": "boolean" },
+        "releaseRequirements": { "type": "string", "maxLength": 400 },
+        "waitReviewDays": { "type": "number" },
+        "reshipmentFeeUsd": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "recipientName",
+        "destinationStreetAddress",
+        "cargoDescription",
+        "weightLbs",
+        "sealNumber",
+        "vehicleUnit",
+        "driverAlias",
+        "billOfLadingNumber",
+        "deliveryInstructions",
+        "holdTitle",
+        "clearanceFeeUsd",
+        "clearancePaid",
+        "releaseRequirements",
+        "waitReviewDays",
+        "reshipmentFeeUsd",
+        "updatedAt"
+      ]
+    },
+    "RoadUpdate": {
+      "title": "RoadUpdate",
+      "description": "Authenticated live road update entry with checkpoint photography.",
+      "type": "object",
+      "properties": {
+        "shipmentId": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "locationLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "mileMarker": { "type": "number" },
+        "timestampLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "caption": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "imageUrl": { "type": "string", "minLength": 1, "maxLength": 260000 },
+        "imageSourceType": { "type": "string", "enum": ["preset", "url", "upload"] },
+        "checkpointType": { "type": "string", "enum": ["hub", "highway", "inspection", "approach", "handoff"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "shipmentId",
+        "locationLabel",
+        "mileMarker",
+        "timestampLabel",
+        "caption",
+        "imageUrl",
+        "imageSourceType",
+        "checkpointType",
+        "createdAt"
+      ]
+    },
+    "CustomerResponse": {
+      "title": "CustomerResponse",
+      "description": "Authenticated consignee clearance selection (settle clearance fee or select 30-day company review & re-dispatch).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 120 },
+        "decision": { "type": "string", "enum": ["pay_clearance", "wait_30_days"] },
+        "note": { "type": "string", "maxLength": 240 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userEmail", "decision", "note", "updatedAt"]
+    },
+    "CustomerSaves": {
+      "title": "CustomerSaves",
+      "description": "Saved tracking codes for an authenticated customer dashboard.",
+      "type": "object",
+      "properties": {
+        "savedCodes": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["savedCodes", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator marker keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["admin"] }
+      },
+      "required": ["role"]
+    },
+    "AdminConfig": {
+      "title": "AdminConfig",
+      "description": "SHA-256 terminal unlock digest configurable in admin settings.",
+      "type": "object",
+      "properties": {
+        "passcodeHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["passcodeHash", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/carrierProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/CarrierProfile" },
+      "description": "Customizable Berlin HQ & US branch carrier metadata."
+    },
+    "/shipments/{shipmentId}": {
+      "schema": { "$ref": "#/entities/Shipment" },
+      "description": "Public transit preview records keyed by tracking ID."
+    },
+    "/shipments/{shipmentId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/PrivateDossier" },
+      "description": "Authenticated consignee dossier, clearance fees, and release requirements."
+    },
+    "/shipments/{shipmentId}/roadUpdates/{updateId}": {
+      "schema": { "$ref": "#/entities/RoadUpdate" },
+      "description": "Authenticated live road photo updates for a shipment."
+    },
+    "/shipments/{shipmentId}/customerResponse/{userId}": {
+      "schema": { "$ref": "#/entities/CustomerResponse" },
+      "description": "Consignee clearance or 30-day review choice."
+    },
+    "/customerSaves/{userId}": {
+      "schema": { "$ref": "#/entities/CustomerSaves" },
+      "description": "Signed-in customer's saved tracking IDs."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Read-only admin membership markers."
+    },
+    "/adminConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AdminConfig" },
+      "description": "Customizable admin terminal unlock hash configuration."
+    }
+  }
+}

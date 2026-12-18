@@ -1,0 +1,200 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 4 && id.size() <= 32 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'capitalone.offcl@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidShipment(data) {
+      return data.keys().hasAll([
+        'trackingNumber',
+        'ownerId',
+        'recipientName',
+        'cargoDescription',
+        'serviceLevel',
+        'weightLbs',
+        'vehicleUnit',
+        'driverAlias',
+        'originCity',
+        'destinationCity',
+        'totalDistanceMiles',
+        'distanceCoveredMiles',
+        'speedMph',
+        'status',
+        'isPaused',
+        'pauseReason',
+        'estimatedArrival',
+        'currentLocationLabel',
+        'checkpoints',
+        'liveUpdates',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'trackingNumber',
+        'ownerId',
+        'recipientName',
+        'cargoDescription',
+        'serviceLevel',
+        'weightLbs',
+        'vehicleUnit',
+        'driverAlias',
+        'originCity',
+        'destinationCity',
+        'totalDistanceMiles',
+        'distanceCoveredMiles',
+        'speedMph',
+        'status',
+        'isPaused',
+        'pauseReason',
+        'estimatedArrival',
+        'currentLocationLabel',
+        'checkpoints',
+        'liveUpdates',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.trackingNumber is string &&
+      data.trackingNumber.size() >= 4 &&
+      data.trackingNumber.size() <= 32 &&
+      data.trackingNumber.matches('^[A-Z0-9-]+$') &&
+      data.ownerId is string &&
+      data.ownerId.size() >= 1 &&
+      data.ownerId.size() <= 128 &&
+      data.recipientName is string &&
+      data.recipientName.size() >= 1 &&
+      data.recipientName.size() <= 100 &&
+      data.cargoDescription is string &&
+      data.cargoDescription.size() >= 1 &&
+      data.cargoDescription.size() <= 160 &&
+      data.serviceLevel in ['Priority Dedicated', 'Express Line Haul', 'Standard Private Freight'] &&
+      data.weightLbs is number &&
+      data.weightLbs >= 1 &&
+      data.weightLbs <= 100000 &&
+      data.vehicleUnit is string &&
+      data.vehicleUnit.size() >= 1 &&
+      data.vehicleUnit.size() <= 60 &&
+      data.driverAlias is string &&
+      data.driverAlias.size() >= 1 &&
+      data.driverAlias.size() <= 60 &&
+      data.originCity is string &&
+      data.originCity.size() >= 2 &&
+      data.originCity.size() <= 80 &&
+      data.destinationCity is string &&
+      data.destinationCity.size() >= 2 &&
+      data.destinationCity.size() <= 80 &&
+      data.totalDistanceMiles is number &&
+      data.totalDistanceMiles >= 1 &&
+      data.totalDistanceMiles <= 5000 &&
+      data.distanceCoveredMiles is number &&
+      data.distanceCoveredMiles >= 0 &&
+      data.distanceCoveredMiles <= data.totalDistanceMiles &&
+      data.speedMph is number &&
+      data.speedMph >= 0 &&
+      data.speedMph <= 100 &&
+      data.status in ['dispatched', 'in_transit', 'paused', 'customs_hold', 'out_for_delivery', 'delivered'] &&
+      data.isPaused is bool &&
+      data.pauseReason is string &&
+      data.pauseReason.size() <= 160 &&
+      data.estimatedArrival is string &&
+      data.estimatedArrival.size() >= 1 &&
+      data.estimatedArrival.size() <= 60 &&
+      data.currentLocationLabel is string &&
+      data.currentLocationLabel.size() >= 1 &&
+      data.currentLocationLabel.size() <= 100 &&
+      data.checkpoints is list &&
+      data.checkpoints.size() >= 2 &&
+      data.checkpoints.size() <= 10 &&
+      data.checkpoints[0] is map &&
+      data.liveUpdates is list &&
+      data.liveUpdates.size() <= 12 &&
+      (data.liveUpdates.size() == 0 || data.liveUpdates[0] is map) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    match /shipments/{shipmentId} {
+      // Single-document lookup is allowed strictly by exact unique tracking ID (private link)
+      allow get: if isValidId(shipmentId);
+
+      // Listing shipments is strictly restricted to verified owners or admins
+      allow list: if isVerifiedUser() && (isAdmin() || resource.data.ownerId == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(shipmentId) &&
+        isValidShipment(incoming()) &&
+        incoming().trackingNumber == shipmentId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(shipmentId) &&
+        isValidShipment(incoming()) &&
+        (isAdmin() || existing().ownerId == request.auth.uid) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().trackingNumber == existing().trackingNumber &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().status != 'delivered' || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'recipientName',
+          'cargoDescription',
+          'serviceLevel',
+          'weightLbs',
+          'vehicleUnit',
+          'driverAlias',
+          'originCity',
+          'destinationCity',
+          'totalDistanceMiles',
+          'distanceCoveredMiles',
+          'speedMph',
+          'status',
+          'isPaused',
+          'pauseReason',
+          'estimatedArrival',
+          'currentLocationLabel',
+          'checkpoints',
+          'liveUpdates',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(shipmentId) &&
+        (isAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isVerifiedUser() && request.auth.uid == adminUid;
+      allow list, create, update, delete: if false;
+    }
+  }
+}
