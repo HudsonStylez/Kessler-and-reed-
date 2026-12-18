@@ -3,24 +3,26 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   collection,
   doc,
+  getDoc,
   limit,
   onSnapshot,
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
 } from 'firebase/firestore';
 import { AdminConsole } from './components/AdminConsole';
 import { AdminTerminalModal } from './components/AdminTerminalModal';
 import { CustomerTrackingView } from './components/CustomerTrackingView';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { Header, type AppViewMode } from './components/Header';
+import { Header, type AppViewMode, type CustomerPageMode } from './components/Header';
 import {
   DEFAULT_ADMIN_PASSCODE_HASH,
   getLocalPasscodeHash,
@@ -30,6 +32,7 @@ import {
   DEFAULT_BERLIN_OMAHA_BUNDLE,
   DEFAULT_CARRIER_PROFILE,
   RECENT_ENROUTE_SLIDES,
+  normalizeDossier,
 } from './data/presets';
 import {
   ADMIN_EMAIL,
@@ -37,6 +40,7 @@ import {
   db,
   handleFirestoreError,
   OperationType,
+  signInWithGoogle,
 } from './firebase';
 import type {
   CarrierProfile,
@@ -54,7 +58,7 @@ function getInitialTrackingParam(): string | null {
   return raw ? raw.trim().toUpperCase() : null;
 }
 
-function createInitialDemoMap(): Record<string, FullShipmentBundle> {
+function createInitialShowcaseMap(): Record<string, FullShipmentBundle> {
   const map: Record<string, FullShipmentBundle> = {};
   for (const slide of RECENT_ENROUTE_SLIDES) {
     map[slide.preview.trackingNumber] = slide;
@@ -64,6 +68,7 @@ function createInitialDemoMap(): Record<string, FullShipmentBundle> {
 
 export function AppContent() {
   const [viewMode, setViewMode] = useState<AppViewMode>('tracking');
+  const [customerPage, setCustomerPage] = useState<CustomerPageMode>('homepage');
   const [adminUnlocked, setAdminUnlocked] = useState(false);
   const [terminalModalOpen, setTerminalModalOpen] = useState(false);
   const [remotePasscodeHash, setRemotePasscodeHash] = useState<string | null>(null);
@@ -93,6 +98,11 @@ export function AppContent() {
 
   const [savedCodes, setSavedCodes] = useState<string[]>([]);
   const [savedCodesLoaded, setSavedCodesLoaded] = useState(false);
+  const [savedShipmentPreviews, setSavedShipmentPreviews] = useState<
+    Record<string, ShipmentPreview>
+  >({});
+  const [savedCloudExistsMap, setSavedCloudExistsMap] = useState<Record<string, boolean>>({});
+
   const [adminShipments, setAdminShipments] = useState<ShipmentPreview[]>([]);
   const [selectedAdminCode, setSelectedAdminCode] = useState<string>(
     DEFAULT_BERLIN_OMAHA_BUNDLE.preview.trackingNumber,
@@ -103,27 +113,31 @@ export function AppContent() {
     CustomerResponseRecord[]
   >([]);
 
-  // Built-in showcase shipments (Berlin -> Omaha, Hold/Clearance example, Denver -> Chicago)
-  const [demoBundlesMap, setDemoBundlesMap] = useState<Record<string, FullShipmentBundle>>(
-    createInitialDemoMap,
-  );
-  const demoBundlesRef = useRef(demoBundlesMap);
-  demoBundlesRef.current = demoBundlesMap;
+  const [showcaseBundlesMap, setShowcaseBundlesMap] = useState<
+    Record<string, FullShipmentBundle>
+  >(createInitialShowcaseMap);
+  const showcaseBundlesRef = useRef(showcaseBundlesMap);
+  showcaseBundlesRef.current = showcaseBundlesMap;
 
-  const [demoResponses, setDemoResponses] = useState<Record<string, CustomerResponseRecord>>({});
-  const demoResponsesRef = useRef(demoResponses);
-  demoResponsesRef.current = demoResponses;
+  const [localResponses, setLocalResponses] = useState<Record<string, CustomerResponseRecord>>(
+    {},
+  );
+  const localResponsesRef = useRef(localResponses);
+  localResponsesRef.current = localResponses;
 
   // Subscribe to Firebase Auth readiness
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
       setAuthReady(true);
+      if (!currentUser) {
+        setCustomerPage('homepage');
+      }
     });
     return unsubscribe;
   }, []);
 
-  // Load customizable carrier branding from /carrierProfiles/default
+  // Load customizable carrier branding from /carrierProfiles/default across all devices
   useEffect(() => {
     const unsubscribe = onSnapshot(
       doc(db, 'carrierProfiles', 'default'),
@@ -139,7 +153,7 @@ export function AppContent() {
     return unsubscribe;
   }, []);
 
-  // Load customizable admin terminal passcode hash from /adminConfig/terminal
+  // Load customizable admin terminal passcode hash from /adminConfig/terminal across all devices
   useEffect(() => {
     const unsubscribe = onSnapshot(
       doc(db, 'adminConfig', 'terminal'),
@@ -158,7 +172,7 @@ export function AppContent() {
     return unsubscribe;
   }, []);
 
-  // Public Tier 1 Preview listener for requested tracking ID
+  // Real-time public preview listener for searched/active tracking ID
   useEffect(() => {
     if (!requestedTrackCode) {
       setTrackedPreview(null);
@@ -180,7 +194,7 @@ export function AppContent() {
           setTrackedPreview(snap.data() as ShipmentPreview);
           setTrackedExistsInFirestore(true);
           setLookupError(null);
-        } else if (demoBundlesRef.current[requestedTrackCode]) {
+        } else if (showcaseBundlesRef.current[requestedTrackCode]) {
           setTrackedPreview(null);
           setTrackedExistsInFirestore(false);
           setLookupError(null);
@@ -188,7 +202,7 @@ export function AppContent() {
           setTrackedPreview(null);
           setTrackedExistsInFirestore(false);
           setLookupError(
-            `No dispatch record was found for tracking code "${requestedTrackCode}". Verify the code with your Kessler & Reed coordinator.`,
+            `No consignment record was found for tracking number "${requestedTrackCode}". Please check the code or contact ${carrierProfile.dispatchEmail}.`,
           );
         }
       },
@@ -200,35 +214,138 @@ export function AppContent() {
     );
 
     return unsubscribe;
-  }, [requestedTrackCode]);
+  }, [requestedTrackCode, carrierProfile.dispatchEmail]);
+
+  // Also keep flagship default route synced from Firestore on homepage when no search is active
+  const [defaultCloudPreview, setDefaultCloudPreview] = useState<ShipmentPreview | null>(null);
+  const [defaultCloudExists, setDefaultCloudExists] = useState(false);
+
+  useEffect(() => {
+    const defaultCode = DEFAULT_BERLIN_OMAHA_BUNDLE.preview.trackingNumber;
+    const unsubscribe = onSnapshot(
+      doc(db, 'shipments', defaultCode),
+      (snap) => {
+        if (snap.exists()) {
+          setDefaultCloudPreview(snap.data() as ShipmentPreview);
+          setDefaultCloudExists(true);
+        } else {
+          setDefaultCloudPreview(null);
+          setDefaultCloudExists(false);
+        }
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, `shipments/${defaultCode}`);
+      },
+    );
+    return unsubscribe;
+  }, []);
+
+  // Load live previews for all customer savedCodes so dashboard works seamlessly across devices
+  useEffect(() => {
+    if (!authReady || !user || !user.emailVerified || savedCodes.length === 0) {
+      setSavedShipmentPreviews({});
+      setSavedCloudExistsMap({});
+      return;
+    }
+
+    let cancelled = false;
+    const loadSaved = async () => {
+      const nextMap: Record<string, ShipmentPreview> = {};
+      const nextCloudMap: Record<string, boolean> = {};
+      await Promise.all(
+        savedCodes.map(async (code) => {
+          try {
+            const snap = await getDoc(doc(db, 'shipments', code));
+            if (snap.exists()) {
+              nextMap[code] = snap.data() as ShipmentPreview;
+              nextCloudMap[code] = true;
+            } else if (showcaseBundlesRef.current[code]) {
+              nextMap[code] = showcaseBundlesRef.current[code].preview;
+              nextCloudMap[code] = false;
+            }
+          } catch {
+            if (showcaseBundlesRef.current[code]) {
+              nextMap[code] = showcaseBundlesRef.current[code].preview;
+              nextCloudMap[code] = false;
+            }
+          }
+        }),
+      );
+      if (!cancelled) {
+        setSavedShipmentPreviews(nextMap);
+        setSavedCloudExistsMap(nextCloudMap);
+      }
+    };
+
+    loadSaved();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user, savedCodes, trackedPreview]);
 
   const activeCustomerPreview = useMemo(() => {
     if (requestedTrackCode) {
       if (trackedExistsInFirestore && trackedPreview) {
         return trackedPreview;
       }
-      if (demoBundlesMap[requestedTrackCode]) {
-        return demoBundlesMap[requestedTrackCode].preview;
+      if (showcaseBundlesMap[requestedTrackCode]) {
+        return showcaseBundlesMap[requestedTrackCode].preview;
       }
       return null;
     }
+
+    if (user && user.emailVerified && savedCodes.length > 0) {
+      const firstSaved = savedCodes[0];
+      if (savedShipmentPreviews[firstSaved]) {
+        return savedShipmentPreviews[firstSaved];
+      }
+    }
+
+    if (defaultCloudExists && defaultCloudPreview) {
+      return defaultCloudPreview;
+    }
+
     if (adminShipments.length > 0) {
       return (
         adminShipments.find((s) => s.trackingNumber === selectedAdminCode) ||
         adminShipments[0]
       );
     }
-    return demoBundlesMap[DEFAULT_BERLIN_OMAHA_BUNDLE.preview.trackingNumber].preview;
+
+    return showcaseBundlesMap[DEFAULT_BERLIN_OMAHA_BUNDLE.preview.trackingNumber].preview;
   }, [
     requestedTrackCode,
     trackedExistsInFirestore,
     trackedPreview,
+    user,
+    savedCodes,
+    savedShipmentPreviews,
+    defaultCloudExists,
+    defaultCloudPreview,
     adminShipments,
     selectedAdminCode,
-    demoBundlesMap,
+    showcaseBundlesMap,
   ]);
 
-  // Tier 2 Authenticated Consignee Dossier, Road Updates & Clearance Decision
+  const activeCodeInFirestore = useMemo(() => {
+    const code = activeCustomerPreview?.trackingNumber;
+    if (!code) return false;
+    if (requestedTrackCode === code) return trackedExistsInFirestore;
+    if (code === DEFAULT_BERLIN_OMAHA_BUNDLE.preview.trackingNumber && defaultCloudExists) {
+      return true;
+    }
+    if (savedCloudExistsMap[code]) return true;
+    return adminShipments.some((s) => s.trackingNumber === code);
+  }, [
+    activeCustomerPreview?.trackingNumber,
+    requestedTrackCode,
+    trackedExistsInFirestore,
+    defaultCloudExists,
+    savedCloudExistsMap,
+    adminShipments,
+  ]);
+
+  // Authenticated Consignee Dossier, Road Updates & Clearance Response (synced across devices)
   useEffect(() => {
     const code = activeCustomerPreview?.trackingNumber;
     if (!authReady || !user || !user.emailVerified || !code) {
@@ -239,23 +356,45 @@ export function AppContent() {
       return;
     }
 
-    const existsInFirestore =
-      (requestedTrackCode === code && trackedExistsInFirestore) ||
-      adminShipments.some((s) => s.trackingNumber === code);
+    let cancelled = false;
 
-    if (!existsInFirestore) {
-      const localDemo = demoBundlesRef.current[code];
-      if (localDemo) {
-        setTrackedDossier(localDemo.dossier);
-        setTrackedUpdates(localDemo.roadUpdates);
-        setTrackedCustomerResponse(demoResponsesRef.current[code] || null);
-      } else {
-        setTrackedDossier(null);
-        setTrackedUpdates([]);
-        setTrackedCustomerResponse(null);
+    const attachListeners = async () => {
+      let existsInCloud = activeCodeInFirestore;
+      if (!existsInCloud) {
+        try {
+          const checkSnap = await getDoc(doc(db, 'shipments', code));
+          existsInCloud = checkSnap.exists();
+        } catch {
+          existsInCloud = false;
+        }
       }
-      setDossierLoading(false);
-      return;
+
+      if (cancelled) return;
+
+      if (!existsInCloud) {
+        const localShowcase = showcaseBundlesRef.current[code];
+        if (localShowcase) {
+          setTrackedDossier(normalizeDossier(localShowcase.dossier));
+          setTrackedUpdates(localShowcase.roadUpdates);
+          setTrackedCustomerResponse(localResponsesRef.current[code] || null);
+        } else {
+          setTrackedDossier(null);
+          setTrackedUpdates([]);
+          setTrackedCustomerResponse(null);
+        }
+        setDossierLoading(false);
+        return;
+      }
+
+      setDossierLoading(true);
+    };
+
+    attachListeners();
+
+    if (!activeCodeInFirestore) {
+      return () => {
+        cancelled = true;
+      };
     }
 
     setDossierLoading(true);
@@ -264,9 +403,9 @@ export function AppContent() {
       (snap) => {
         setDossierLoading(false);
         if (snap.exists()) {
-          setTrackedDossier(snap.data() as PrivateDossier);
-        } else if (demoBundlesRef.current[code]) {
-          setTrackedDossier(demoBundlesRef.current[code].dossier);
+          setTrackedDossier(normalizeDossier(snap.data() as Partial<PrivateDossier>));
+        } else if (showcaseBundlesRef.current[code]) {
+          setTrackedDossier(normalizeDossier(showcaseBundlesRef.current[code].dossier));
         } else {
           setTrackedDossier(null);
         }
@@ -280,7 +419,7 @@ export function AppContent() {
     const updatesQuery = query(
       collection(db, 'shipments', code, 'roadUpdates'),
       where('shipmentId', '==', code),
-      limit(12),
+      limit(30),
     );
     const unsubUpdates = onSnapshot(
       updatesQuery,
@@ -289,8 +428,8 @@ export function AppContent() {
         snap.forEach((docSnap) => {
           list.push({ ...(docSnap.data() as Omit<RoadUpdateItem, 'id'>), id: docSnap.id });
         });
-        if (list.length === 0 && demoBundlesRef.current[code]) {
-          setTrackedUpdates(demoBundlesRef.current[code].roadUpdates);
+        if (list.length === 0 && showcaseBundlesRef.current[code]) {
+          setTrackedUpdates(showcaseBundlesRef.current[code].roadUpdates);
         } else {
           setTrackedUpdates(list);
         }
@@ -304,7 +443,17 @@ export function AppContent() {
       doc(db, 'shipments', code, 'customerResponse', user.uid),
       (snap) => {
         if (snap.exists()) {
-          setTrackedCustomerResponse(snap.data() as CustomerResponseRecord);
+          const data = snap.data() as Partial<CustomerResponseRecord>;
+          setTrackedCustomerResponse({
+            userId: data.userId || user.uid,
+            userEmail: data.userEmail || user.email || '',
+            customerName: data.customerName || user.displayName || 'Consignee',
+            decision: data.decision || 'pay_clearance',
+            note: data.note || '',
+            adminStatus: data.adminStatus || 'pending_review',
+            adminReply: data.adminReply || '',
+            updatedAt: data.updatedAt,
+          });
         } else {
           setTrackedCustomerResponse(null);
         }
@@ -319,20 +468,14 @@ export function AppContent() {
     );
 
     return () => {
+      cancelled = true;
       unsubDossier();
       unsubUpdates();
       unsubResponse();
     };
-  }, [
-    authReady,
-    user,
-    activeCustomerPreview?.trackingNumber,
-    requestedTrackCode,
-    trackedExistsInFirestore,
-    adminShipments,
-  ]);
+  }, [authReady, user, activeCustomerPreview?.trackingNumber, activeCodeInFirestore]);
 
-  // Customer Saved Tracking Codes (/customerSaves/{uid})
+  // Customer Saved Tracking Codes (/customerSaves/{uid}) synced across all devices
   useEffect(() => {
     if (!authReady || !user || !user.emailVerified) {
       setSavedCodes([]);
@@ -359,7 +502,7 @@ export function AppContent() {
     return unsubscribe;
   }, [authReady, user]);
 
-  // Auto-save looked-up tracking codes for authenticated customer dashboard
+  // Auto-save looked-up tracking codes for signed-in customer dashboard
   useEffect(() => {
     if (
       !authReady ||
@@ -390,7 +533,7 @@ export function AppContent() {
     savedCodes,
   ]);
 
-  // Admin / Dispatcher shipments list (only when authenticated)
+  // Operator shipments list (real-time across devices)
   useEffect(() => {
     if (!authReady || !user || !user.emailVerified) {
       setAdminShipments([]);
@@ -423,7 +566,7 @@ export function AppContent() {
     return unsubscribe;
   }, [authReady, user]);
 
-  // Load selected admin shipment's private dossier, road updates & customer clearance responses
+  // Load selected operator shipment's private dossier, road updates & customer responses
   useEffect(() => {
     if (!authReady || !user || !user.emailVerified || adminShipments.length === 0) {
       setAdminDossier(null);
@@ -439,7 +582,9 @@ export function AppContent() {
       doc(db, 'shipments', code, 'private', 'dossier'),
       (snap) => {
         setAdminDossier(
-          snap.exists() ? (snap.data() as PrivateDossier) : DEFAULT_BERLIN_OMAHA_BUNDLE.dossier,
+          snap.exists()
+            ? normalizeDossier(snap.data() as Partial<PrivateDossier>)
+            : normalizeDossier(DEFAULT_BERLIN_OMAHA_BUNDLE.dossier),
         );
       },
       (error) => {
@@ -450,7 +595,7 @@ export function AppContent() {
     const updatesQuery = query(
       collection(db, 'shipments', code, 'roadUpdates'),
       where('shipmentId', '==', code),
-      limit(12),
+      limit(30),
     );
     const unsubUpdates = onSnapshot(
       updatesQuery,
@@ -468,14 +613,24 @@ export function AppContent() {
 
     const responsesQuery = query(
       collection(db, 'shipments', code, 'customerResponse'),
-      limit(20),
+      limit(30),
     );
     const unsubResponses = onSnapshot(
       responsesQuery,
       (snap) => {
         const responses: CustomerResponseRecord[] = [];
         snap.forEach((docSnap) => {
-          responses.push(docSnap.data() as CustomerResponseRecord);
+          const data = docSnap.data() as Partial<CustomerResponseRecord>;
+          responses.push({
+            userId: data.userId || docSnap.id,
+            userEmail: data.userEmail || '',
+            customerName: data.customerName || 'Consignee',
+            decision: data.decision || 'pay_clearance',
+            note: data.note || '',
+            adminStatus: data.adminStatus || 'pending_review',
+            adminReply: data.adminReply || '',
+            updatedAt: data.updatedAt,
+          });
         });
         setAdminCustomerResponses(responses);
       },
@@ -493,56 +648,91 @@ export function AppContent() {
 
   const handleLookupTrackingCode = (code: string) => {
     const cleaned = code.trim().toUpperCase();
+    if (!cleaned) return;
     setRequestedTrackCode(cleaned);
     const nextUrl = `${window.location.pathname}?track=${encodeURIComponent(cleaned)}`;
     window.history.pushState({}, '', nextUrl);
   };
 
+  const handleToggleSaveCode = async (code: string) => {
+    if (!user || !user.emailVerified) return;
+    const cleaned = code.trim().toUpperCase();
+    if (!cleaned) return;
+    const exists = savedCodes.includes(cleaned);
+    const nextCodes = exists
+      ? savedCodes.filter((c) => c !== cleaned)
+      : [cleaned, ...savedCodes].slice(0, 20);
+    try {
+      await setDoc(doc(db, 'customerSaves', user.uid), {
+        savedCodes: nextCodes,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `customerSaves/${user.uid}`);
+    }
+  };
+
   const handlePreviewCustomerLink = (code: string) => {
     handleLookupTrackingCode(code);
     setViewMode('tracking');
+    setCustomerPage('homepage');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleJumpSection = (sectionId: string) => {
+  const handleJumpSection = useCallback((sectionId: string) => {
     window.setTimeout(() => {
       const el = document.getElementById(sectionId);
       if (el) {
         el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     }, 60);
-  };
+  }, []);
 
   const handleSubmitCustomerDecision = async (
-    decision: 'pay_clearance' | 'wait_30_days',
+    decision: 'pay_clearance' | 'wait_30_days' | 'acknowledge_checkup',
     note: string,
   ) => {
     if (!user || !user.emailVerified || !activeCustomerPreview) return;
     const code = activeCustomerPreview.trackingNumber;
-    const existsInFirestore =
-      (requestedTrackCode === code && trackedExistsInFirestore) ||
-      adminShipments.some((s) => s.trackingNumber === code);
 
-    if (!existsInFirestore) {
+    if (!activeCodeInFirestore) {
       const localRecord: CustomerResponseRecord = {
         userId: user.uid,
         userEmail: user.email || '',
+        customerName: user.displayName || 'Verified Consignee',
         decision,
         note: note.slice(0, 240),
+        adminStatus: 'pending_review',
+        adminReply: '',
       };
-      setDemoResponses((prev) => ({ ...prev, [code]: localRecord }));
+      setLocalResponses((prev) => ({ ...prev, [code]: localRecord }));
       setTrackedCustomerResponse(localRecord);
       return;
     }
 
+    const responseRef = doc(db, 'shipments', code, 'customerResponse', user.uid);
     try {
-      await setDoc(doc(db, 'shipments', code, 'customerResponse', user.uid), {
-        userId: user.uid,
-        userEmail: (user.email || '').slice(0, 120),
-        decision,
-        note: note.slice(0, 240),
-        updatedAt: serverTimestamp(),
-      });
+      const existingSnap = await getDoc(responseRef);
+      if (existingSnap.exists()) {
+        await updateDoc(responseRef, {
+          userEmail: (user.email || '').slice(0, 120),
+          customerName: (user.displayName || 'Consignee').slice(0, 100),
+          decision,
+          note: note.slice(0, 240),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(responseRef, {
+          userId: user.uid,
+          userEmail: (user.email || '').slice(0, 120),
+          customerName: (user.displayName || 'Consignee').slice(0, 100),
+          decision,
+          note: note.slice(0, 240),
+          adminStatus: 'pending_review',
+          adminReply: '',
+          updatedAt: serverTimestamp(),
+        });
+      }
     } catch (error) {
       handleFirestoreError(
         error,
@@ -552,27 +742,57 @@ export function AppContent() {
     }
   };
 
+  const handleAdminUpdateCustomerResponse = async (
+    shipmentCode: string,
+    targetUserId: string,
+    adminStatus: CustomerResponseRecord['adminStatus'],
+    adminReply: string,
+  ) => {
+    if (!user || !user.emailVerified) return;
+    const responseRef = doc(db, 'shipments', shipmentCode, 'customerResponse', targetUserId);
+    try {
+      await updateDoc(responseRef, {
+        adminStatus,
+        adminReply: adminReply.trim().slice(0, 240),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        OperationType.UPDATE,
+        `shipments/${shipmentCode}/customerResponse/${targetUserId}`,
+      );
+    }
+  };
+
   const activeAdminBundle: FullShipmentBundle = useMemo(() => {
-    if (user && adminShipments.length > 0) {
-      const found =
-        adminShipments.find((s) => s.trackingNumber === selectedAdminCode) || adminShipments[0];
+    const cloudMatch = adminShipments.find((s) => s.trackingNumber === selectedAdminCode);
+    if (user && cloudMatch) {
       return {
-        preview: found,
-        dossier: adminDossier || DEFAULT_BERLIN_OMAHA_BUNDLE.dossier,
+        preview: cloudMatch,
+        dossier: adminDossier || normalizeDossier(DEFAULT_BERLIN_OMAHA_BUNDLE.dossier),
         roadUpdates: adminUpdates,
       };
     }
     return (
-      demoBundlesMap[selectedAdminCode] ||
-      demoBundlesMap[DEFAULT_BERLIN_OMAHA_BUNDLE.preview.trackingNumber]
+      showcaseBundlesMap[selectedAdminCode] ||
+      showcaseBundlesMap[DEFAULT_BERLIN_OMAHA_BUNDLE.preview.trackingNumber]
     );
-  }, [user, adminShipments, selectedAdminCode, adminDossier, adminUpdates, demoBundlesMap]);
+  }, [user, adminShipments, selectedAdminCode, adminDossier, adminUpdates, showcaseBundlesMap]);
 
-  const isAdminDemoMode = !user || adminShipments.length === 0;
+  const activeCustomerBundleDossier = useMemo(() => {
+    if (!user || !user.emailVerified || !activeCustomerPreview) return null;
+    if (trackedDossier) return trackedDossier;
+    const localShowcase = showcaseBundlesMap[activeCustomerPreview.trackingNumber];
+    return localShowcase ? normalizeDossier(localShowcase.dossier) : null;
+  }, [user, activeCustomerPreview, trackedDossier, showcaseBundlesMap]);
 
-  const activeCustomerDemoBundle = activeCustomerPreview
-    ? demoBundlesMap[activeCustomerPreview.trackingNumber]
-    : undefined;
+  const activeCustomerRoadUpdates = useMemo(() => {
+    if (!user || !user.emailVerified || !activeCustomerPreview) return [];
+    if (trackedUpdates.length > 0) return trackedUpdates;
+    const localShowcase = showcaseBundlesMap[activeCustomerPreview.trackingNumber];
+    return localShowcase ? localShowcase.roadUpdates : [];
+  }, [user, activeCustomerPreview, trackedUpdates, showcaseBundlesMap]);
 
   const activePasscodeHash =
     remotePasscodeHash || localPasscodeHash || DEFAULT_ADMIN_PASSCODE_HASH;
@@ -619,12 +839,29 @@ export function AppContent() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleHeaderSignIn = async () => {
+    try {
+      await signInWithGoogle();
+      setCustomerPage('dashboard');
+    } catch {
+      // User closed popup or cancelled sign-in
+    }
+  };
+
   return (
     <div id="top" className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
       <Header
         carrierProfile={carrierProfile}
         viewMode={adminUnlocked ? viewMode : 'tracking'}
+        customerPage={customerPage}
         adminUnlocked={adminUnlocked}
+        user={user}
+        savedCount={savedCodes.length}
+        onChangeCustomerPage={(page) => {
+          setCustomerPage(page);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onTriggerSignIn={handleHeaderSignIn}
         onExitAdmin={handleExitAdmin}
         onJumpSection={handleJumpSection}
       />
@@ -638,24 +875,24 @@ export function AppContent() {
             shipments={adminShipments}
             activeBundle={activeAdminBundle}
             customerResponses={
-              isAdminDemoMode
-                ? demoResponses[activeAdminBundle.preview.trackingNumber]
-                  ? [demoResponses[activeAdminBundle.preview.trackingNumber]]
+              adminShipments.some((s) => s.trackingNumber === activeAdminBundle.preview.trackingNumber)
+                ? adminCustomerResponses
+                : localResponses[activeAdminBundle.preview.trackingNumber]
+                  ? [localResponses[activeAdminBundle.preview.trackingNumber]]
                   : []
-                : adminCustomerResponses
             }
-            isDemoMode={isAdminDemoMode}
             activePasscodeHash={activePasscodeHash}
             onSelectShipment={(code) => setSelectedAdminCode(code)}
-            onUpdateDemoBundle={(updated) =>
-              setDemoBundlesMap((prev) => ({
+            onUpdateLocalBundle={(updated) =>
+              setShowcaseBundlesMap((prev) => ({
                 ...prev,
                 [updated.preview.trackingNumber]: updated,
               }))
             }
-            onUpdateDemoCarrierProfile={setCarrierProfile}
+            onUpdateLocalCarrierProfile={setCarrierProfile}
             onPreviewCustomerLink={handlePreviewCustomerLink}
             onUpdatePasscodeHash={handleUpdatePasscodeHash}
+            onUpdateCustomerResponse={handleAdminUpdateCustomerResponse}
             onLockAdmin={handleExitAdmin}
           />
         ) : (
@@ -663,34 +900,26 @@ export function AppContent() {
             carrierProfile={carrierProfile}
             user={user}
             authReady={authReady}
+            pageMode={user && user.emailVerified ? customerPage : 'homepage'}
+            onChangePageMode={setCustomerPage}
             preview={activeCustomerPreview}
-            dossier={
-              user && user.emailVerified
-                ? trackedDossier || (activeCustomerDemoBundle ? activeCustomerDemoBundle.dossier : null)
-                : null
-            }
-            roadUpdates={
-              user && user.emailVerified
-                ? trackedUpdates.length > 0
-                  ? trackedUpdates
-                  : activeCustomerDemoBundle
-                    ? activeCustomerDemoBundle.roadUpdates
-                    : []
-                : []
-            }
+            dossier={activeCustomerBundleDossier}
+            roadUpdates={activeCustomerRoadUpdates}
             customerResponse={
               user && user.emailVerified
                 ? trackedCustomerResponse ||
                   (activeCustomerPreview
-                    ? demoResponses[activeCustomerPreview.trackingNumber] || null
+                    ? localResponses[activeCustomerPreview.trackingNumber] || null
                     : null)
                 : null
             }
             savedCodes={savedCodes}
+            savedShipmentPreviews={savedShipmentPreviews}
             loading={trackedLoading}
             dossierLoading={dossierLoading}
             lookupError={lookupError}
             onLookupTrackingCode={handleLookupTrackingCode}
+            onToggleSaveCode={handleToggleSaveCode}
             onSubmitCustomerDecision={handleSubmitCustomerDecision}
           />
         )}

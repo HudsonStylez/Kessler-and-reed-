@@ -89,7 +89,16 @@ npx firebase-tools init hosting   # set public directory to "dist", configure as
 npx firebase-tools deploy --only hosting --project gen-lang-client-0789775357
 ```
 
-### D. Deploy via Google Cloud Run (Containerized Static Nginx / Caddy)
+### D. Deploy via Vercel
+1. Ensure `vercel.json` (included in the root directory) is committed alongside your project files.
+2. Import the repository in **Vercel** (Framework Preset: **Vite**, Build Command: `npm run build`, Output Directory: `dist`).
+3. In **Vercel Project Settings → Environment Variables**, add:
+   - `VITE_GOOGLE_MAPS_API_KEY` = your Google Maps Platform browser key.
+4. Deploy the project, then copy your assigned `https://<your-app>.vercel.app` (and any custom domain) and add it to:
+   - **Firebase Console → Authentication → Settings → Authorized domains** (required for Google Sign-In popups)
+   - **Google Cloud Console → APIs & Services → Credentials → HTTP referrers** (if your `VITE_GOOGLE_MAPS_API_KEY` is domain-restricted)
+
+### E. Deploy via Google Cloud Run (Containerized Static Nginx / Caddy)
 Serve `/dist` with SPA fallback (`try_files $uri /index.html;`) on port `8080` or `3000`, passing `--set-env-vars` / build arg `VITE_GOOGLE_MAPS_API_KEY` at Vite build time so Vite embeds the browser key into `dist`.
 
 ---
@@ -98,5 +107,6 @@ Serve `/dist` with SPA fallback (`try_files $uri /index.html;`) on port `8080` o
 - [ ] `npm run lint` passes with 0 TypeScript errors
 - [ ] `npm run build` succeeds cleanly and outputs `/dist`
 - [ ] `npx eslint firestore.rules` passes with 0 vulnerabilities
-- [ ] Production domain added to **Google Cloud API Key HTTP Referrers** and **Firebase Auth Authorized Domains**
+- [ ] `VITE_GOOGLE_MAPS_API_KEY` set in Vercel / hosting environment variables
+- [ ] Production `.vercel.app` / custom domain added to **Google Cloud API Key HTTP Referrers** and **Firebase Auth Authorized Domains**
 - [ ] Default terminal passcode (`55555`) updated in **Admin Settings & HQ** after first login

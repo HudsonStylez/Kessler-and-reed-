@@ -33,52 +33,80 @@ service cloud.firestore {
       );
     }
 
+    function isValidCarrierProfile(data) {
+      return data.keys().hasAll([
+        'legalName',
+        'shortName',
+        'registrationLine',
+        'berlinHqAddress',
+        'usBranchSummary',
+        'dispatchPhone',
+        'dispatchEmail',
+        'coverageNote',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'legalName',
+        'shortName',
+        'registrationLine',
+        'berlinHqAddress',
+        'usBranchSummary',
+        'dispatchPhone',
+        'dispatchEmail',
+        'coverageNote',
+        'updatedAt'
+      ]) &&
+      data.legalName is string && data.legalName.size() >= 2 && data.legalName.size() <= 100 &&
+      data.shortName is string && data.shortName.size() >= 2 && data.shortName.size() <= 50 &&
+      data.registrationLine is string && data.registrationLine.size() >= 2 && data.registrationLine.size() <= 120 &&
+      data.berlinHqAddress is string && data.berlinHqAddress.size() >= 4 && data.berlinHqAddress.size() <= 160 &&
+      data.usBranchSummary is string && data.usBranchSummary.size() >= 4 && data.usBranchSummary.size() <= 200 &&
+      data.dispatchPhone is string && data.dispatchPhone.size() >= 4 && data.dispatchPhone.size() <= 60 &&
+      data.dispatchEmail is string && data.dispatchEmail.size() >= 4 && data.dispatchEmail.size() <= 100 &&
+      data.coverageNote is string && data.coverageNote.size() >= 4 && data.coverageNote.size() <= 120 &&
+      data.updatedAt is timestamp;
+    }
+
     function isValidShipment(data) {
       return data.keys().hasAll([
         'trackingNumber',
         'ownerId',
-        'recipientName',
-        'cargoDescription',
+        'carrierName',
+        'branchLabel',
         'serviceLevel',
-        'weightLbs',
-        'vehicleUnit',
-        'driverAlias',
-        'originCity',
-        'destinationCity',
+        'originLabel',
+        'destinationCityState',
         'totalDistanceMiles',
         'distanceCoveredMiles',
         'speedMph',
         'status',
+        'holdCategory',
         'isPaused',
         'pauseReason',
         'estimatedArrival',
         'currentLocationLabel',
         'checkpoints',
-        'liveUpdates',
         'createdAt',
         'updatedAt'
       ]) &&
       data.keys().hasOnly([
         'trackingNumber',
         'ownerId',
-        'recipientName',
-        'cargoDescription',
+        'carrierName',
+        'branchLabel',
         'serviceLevel',
-        'weightLbs',
-        'vehicleUnit',
-        'driverAlias',
-        'originCity',
-        'destinationCity',
+        'originLabel',
+        'destinationCityState',
         'totalDistanceMiles',
         'distanceCoveredMiles',
         'speedMph',
         'status',
+        'holdCategory',
         'isPaused',
         'pauseReason',
         'estimatedArrival',
         'currentLocationLabel',
         'checkpoints',
-        'liveUpdates',
         'createdAt',
         'updatedAt'
       ]) &&
@@ -89,38 +117,35 @@ service cloud.firestore {
       data.ownerId is string &&
       data.ownerId.size() >= 1 &&
       data.ownerId.size() <= 128 &&
-      data.recipientName is string &&
-      data.recipientName.size() >= 1 &&
-      data.recipientName.size() <= 100 &&
-      data.cargoDescription is string &&
-      data.cargoDescription.size() >= 1 &&
-      data.cargoDescription.size() <= 160 &&
-      data.serviceLevel in ['Priority Dedicated', 'Express Line Haul', 'Standard Private Freight'] &&
-      data.weightLbs is number &&
-      data.weightLbs >= 1 &&
-      data.weightLbs <= 100000 &&
-      data.vehicleUnit is string &&
-      data.vehicleUnit.size() >= 1 &&
-      data.vehicleUnit.size() <= 60 &&
-      data.driverAlias is string &&
-      data.driverAlias.size() >= 1 &&
-      data.driverAlias.size() <= 60 &&
-      data.originCity is string &&
-      data.originCity.size() >= 2 &&
-      data.originCity.size() <= 80 &&
-      data.destinationCity is string &&
-      data.destinationCity.size() >= 2 &&
-      data.destinationCity.size() <= 80 &&
+      data.carrierName is string &&
+      data.carrierName.size() >= 2 &&
+      data.carrierName.size() <= 80 &&
+      data.branchLabel is string &&
+      data.branchLabel.size() >= 2 &&
+      data.branchLabel.size() <= 100 &&
+      data.serviceLevel in [
+        'Priority Transatlantic Express',
+        'Priority Dedicated',
+        'Express Line Haul',
+        'Standard Private Freight'
+      ] &&
+      data.originLabel is string &&
+      data.originLabel.size() >= 2 &&
+      data.originLabel.size() <= 80 &&
+      data.destinationCityState is string &&
+      data.destinationCityState.size() >= 2 &&
+      data.destinationCityState.size() <= 80 &&
       data.totalDistanceMiles is number &&
       data.totalDistanceMiles >= 1 &&
-      data.totalDistanceMiles <= 5000 &&
+      data.totalDistanceMiles <= 15000 &&
       data.distanceCoveredMiles is number &&
       data.distanceCoveredMiles >= 0 &&
       data.distanceCoveredMiles <= data.totalDistanceMiles &&
       data.speedMph is number &&
       data.speedMph >= 0 &&
-      data.speedMph <= 100 &&
+      data.speedMph <= 600 &&
       data.status in ['dispatched', 'in_transit', 'paused', 'customs_hold', 'out_for_delivery', 'delivered'] &&
+      data.holdCategory in ['none', 'security_hold', 'road_block', 'customs_clearance', 'review_pending'] &&
       data.isPaused is bool &&
       data.pauseReason is string &&
       data.pauseReason.size() <= 160 &&
@@ -129,23 +154,183 @@ service cloud.firestore {
       data.estimatedArrival.size() <= 60 &&
       data.currentLocationLabel is string &&
       data.currentLocationLabel.size() >= 1 &&
-      data.currentLocationLabel.size() <= 100 &&
+      data.currentLocationLabel.size() <= 120 &&
       data.checkpoints is list &&
       data.checkpoints.size() >= 2 &&
       data.checkpoints.size() <= 10 &&
       data.checkpoints[0] is map &&
-      data.liveUpdates is list &&
-      data.liveUpdates.size() <= 12 &&
-      (data.liveUpdates.size() == 0 || data.liveUpdates[0] is map) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
 
-    match /shipments/{shipmentId} {
-      // Single-document lookup is allowed strictly by exact unique tracking ID (private link)
-      allow get: if isValidId(shipmentId);
+    function isValidPrivateDossier(data) {
+      return data.keys().hasAll([
+        'recipientName',
+        'destinationStreetAddress',
+        'cargoDescription',
+        'weightLbs',
+        'sealNumber',
+        'vehicleUnit',
+        'driverAlias',
+        'billOfLadingNumber',
+        'deliveryInstructions',
+        'holdTitle',
+        'clearanceFeeUsd',
+        'clearancePaid',
+        'releaseRequirements',
+        'waitReviewDays',
+        'reshipmentFeeUsd',
+        'securityCheckStatus',
+        'securityFacility',
+        'securityCheckNote',
+        'securityOfficerRef',
+        'lastCheckupLabel',
+        'allowWaitReviewOption',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'recipientName',
+        'destinationStreetAddress',
+        'cargoDescription',
+        'weightLbs',
+        'sealNumber',
+        'vehicleUnit',
+        'driverAlias',
+        'billOfLadingNumber',
+        'deliveryInstructions',
+        'holdTitle',
+        'clearanceFeeUsd',
+        'clearancePaid',
+        'releaseRequirements',
+        'waitReviewDays',
+        'reshipmentFeeUsd',
+        'securityCheckStatus',
+        'securityFacility',
+        'securityCheckNote',
+        'securityOfficerRef',
+        'lastCheckupLabel',
+        'allowWaitReviewOption',
+        'updatedAt'
+      ]) &&
+      data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 100 &&
+      data.destinationStreetAddress is string && data.destinationStreetAddress.size() >= 4 && data.destinationStreetAddress.size() <= 180 &&
+      data.cargoDescription is string && data.cargoDescription.size() >= 1 && data.cargoDescription.size() <= 180 &&
+      data.weightLbs is number && data.weightLbs >= 1 && data.weightLbs <= 100000 &&
+      data.sealNumber is string && data.sealNumber.size() >= 2 && data.sealNumber.size() <= 40 &&
+      data.vehicleUnit is string && data.vehicleUnit.size() >= 1 && data.vehicleUnit.size() <= 60 &&
+      data.driverAlias is string && data.driverAlias.size() >= 1 && data.driverAlias.size() <= 60 &&
+      data.billOfLadingNumber is string && data.billOfLadingNumber.size() >= 2 && data.billOfLadingNumber.size() <= 40 &&
+      data.deliveryInstructions is string && data.deliveryInstructions.size() <= 220 &&
+      data.holdTitle is string && data.holdTitle.size() <= 140 &&
+      data.clearanceFeeUsd is number && data.clearanceFeeUsd >= 0 && data.clearanceFeeUsd <= 100000 &&
+      data.clearancePaid is bool &&
+      data.releaseRequirements is string && data.releaseRequirements.size() <= 400 &&
+      data.waitReviewDays is number && data.waitReviewDays >= 1 && data.waitReviewDays <= 90 &&
+      data.reshipmentFeeUsd is number && data.reshipmentFeeUsd >= 0 && data.reshipmentFeeUsd <= 100000 &&
+      data.securityCheckStatus in ['verified', 'inspection_required', 'hold_active', 'cleared'] &&
+      data.securityFacility is string && data.securityFacility.size() <= 120 &&
+      data.securityCheckNote is string && data.securityCheckNote.size() <= 300 &&
+      data.securityOfficerRef is string && data.securityOfficerRef.size() <= 80 &&
+      data.lastCheckupLabel is string && data.lastCheckupLabel.size() <= 60 &&
+      data.allowWaitReviewOption is bool &&
+      data.updatedAt is timestamp;
+    }
 
-      // Listing shipments is strictly restricted to verified owners or admins
+    function isValidRoadUpdate(data) {
+      return data.keys().hasAll([
+        'shipmentId',
+        'locationLabel',
+        'mileMarker',
+        'timestampLabel',
+        'caption',
+        'imageUrl',
+        'imageSourceType',
+        'checkpointType',
+        'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'shipmentId',
+        'locationLabel',
+        'mileMarker',
+        'timestampLabel',
+        'caption',
+        'imageUrl',
+        'imageSourceType',
+        'checkpointType',
+        'createdAt'
+      ]) &&
+      data.shipmentId is string && data.shipmentId.size() >= 4 && data.shipmentId.size() <= 32 &&
+      data.locationLabel is string && data.locationLabel.size() >= 1 && data.locationLabel.size() <= 120 &&
+      data.mileMarker is number && data.mileMarker >= 0 && data.mileMarker <= 15000 &&
+      data.timestampLabel is string && data.timestampLabel.size() >= 1 && data.timestampLabel.size() <= 60 &&
+      data.caption is string && data.caption.size() >= 1 && data.caption.size() <= 240 &&
+      data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 260000 &&
+      data.imageSourceType in ['preset', 'url', 'upload'] &&
+      data.checkpointType in ['hub', 'highway', 'inspection', 'approach', 'handoff'] &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidCustomerResponse(data) {
+      return data.keys().hasAll([
+          'userId',
+          'userEmail',
+          'customerName',
+          'decision',
+          'note',
+          'adminStatus',
+          'adminReply',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId',
+          'userEmail',
+          'customerName',
+          'decision',
+          'note',
+          'adminStatus',
+          'adminReply',
+          'updatedAt'
+        ]) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.userEmail is string && data.userEmail.size() <= 120 &&
+        data.customerName is string && data.customerName.size() <= 100 &&
+        data.decision in ['pay_clearance', 'wait_30_days', 'acknowledge_checkup'] &&
+        data.note is string && data.note.size() <= 240 &&
+        data.adminStatus in ['pending_review', 'acknowledged', 'clearance_confirmed', 'review_scheduled'] &&
+        data.adminReply is string && data.adminReply.size() <= 240 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCustomerSaves(data) {
+      return data.keys().hasAll(['savedCodes', 'updatedAt']) &&
+        data.keys().hasOnly(['savedCodes', 'updatedAt']) &&
+        data.savedCodes is list &&
+        data.savedCodes.size() <= 20 &&
+        (data.savedCodes.size() == 0 || data.savedCodes[0] is string) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminConfig(data) {
+      return data.keys().hasAll(['passcodeHash', 'updatedAt']) &&
+        data.keys().hasOnly(['passcodeHash', 'updatedAt']) &&
+        data.passcodeHash is string &&
+        data.passcodeHash.size() == 64 &&
+        data.passcodeHash.matches('^[a-f0-9]+$') &&
+        data.updatedAt is timestamp;
+    }
+
+    match /carrierProfiles/{profileId} {
+      allow get: if isValidId(profileId);
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        isValidId(profileId) &&
+        isValidCarrierProfile(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /shipments/{shipmentId} {
+      allow get: if isValidId(shipmentId);
       allow list: if isVerifiedUser() && (isAdmin() || resource.data.ownerId == request.auth.uid);
 
       allow create: if isVerifiedUser() &&
@@ -166,35 +351,129 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         (existing().status != 'delivered' || isAdmin()) &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'recipientName',
-          'cargoDescription',
+          'carrierName',
+          'branchLabel',
           'serviceLevel',
-          'weightLbs',
-          'vehicleUnit',
-          'driverAlias',
-          'originCity',
-          'destinationCity',
+          'originLabel',
+          'destinationCityState',
           'totalDistanceMiles',
           'distanceCoveredMiles',
           'speedMph',
           'status',
+          'holdCategory',
           'isPaused',
           'pauseReason',
           'estimatedArrival',
           'currentLocationLabel',
           'checkpoints',
-          'liveUpdates',
           'updatedAt'
         ]);
 
       allow delete: if isVerifiedUser() &&
         isValidId(shipmentId) &&
         (isAdmin() || existing().ownerId == request.auth.uid);
+
+      match /private/{docId} {
+        allow get: if isVerifiedUser() &&
+          isValidId(shipmentId) &&
+          docId == 'dossier';
+        allow list: if false;
+        allow create, update: if isVerifiedUser() &&
+          isValidId(shipmentId) &&
+          docId == 'dossier' &&
+          isValidPrivateDossier(incoming()) &&
+          incoming().updatedAt == request.time &&
+          (isAdmin() || get(/databases/$(database)/documents/shipments/$(shipmentId)).data.ownerId == request.auth.uid);
+        allow delete: if isVerifiedUser() &&
+          isValidId(shipmentId) &&
+          (isAdmin() || get(/databases/$(database)/documents/shipments/$(shipmentId)).data.ownerId == request.auth.uid);
+      }
+
+      match /roadUpdates/{updateId} {
+        allow get: if isVerifiedUser() &&
+          isValidId(shipmentId) &&
+          isValidId(updateId);
+        allow list: if isVerifiedUser() &&
+          resource.data.shipmentId == shipmentId;
+        allow create: if isVerifiedUser() &&
+          isValidId(shipmentId) &&
+          isValidId(updateId) &&
+          isValidRoadUpdate(incoming()) &&
+          incoming().shipmentId == shipmentId &&
+          incoming().createdAt == request.time &&
+          (isAdmin() || get(/databases/$(database)/documents/shipments/$(shipmentId)).data.ownerId == request.auth.uid);
+        allow update: if isVerifiedUser() &&
+          isValidId(shipmentId) &&
+          isValidId(updateId) &&
+          isValidRoadUpdate(incoming()) &&
+          incoming().shipmentId == existing().shipmentId &&
+          incoming().createdAt == existing().createdAt &&
+          (isAdmin() || get(/databases/$(database)/documents/shipments/$(shipmentId)).data.ownerId == request.auth.uid);
+        allow delete: if isVerifiedUser() &&
+          isValidId(shipmentId) &&
+          isValidId(updateId) &&
+          (isAdmin() || get(/databases/$(database)/documents/shipments/$(shipmentId)).data.ownerId == request.auth.uid);
+      }
+
+      match /customerResponse/{userId} {
+        allow get: if isVerifiedUser() &&
+          isValidId(shipmentId) &&
+          (request.auth.uid == userId || isAdmin() || get(/databases/$(database)/documents/shipments/$(shipmentId)).data.ownerId == request.auth.uid);
+        allow list: if isVerifiedUser() &&
+          (isAdmin() || get(/databases/$(database)/documents/shipments/$(shipmentId)).data.ownerId == request.auth.uid);
+        allow create: if isVerifiedUser() &&
+          isValidId(shipmentId) &&
+          request.auth.uid == userId &&
+          isValidCustomerResponse(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().adminStatus == 'pending_review' &&
+          incoming().adminReply == '' &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/shipments/$(shipmentId));
+        allow update: if isVerifiedUser() &&
+          isValidId(shipmentId) &&
+          isValidCustomerResponse(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/shipments/$(shipmentId)) && (
+            (isAdmin() || get(/databases/$(database)/documents/shipments/$(shipmentId)).data.ownerId == request.auth.uid) ||
+            (
+              request.auth.uid == userId &&
+              incoming().adminStatus == existing().adminStatus &&
+              incoming().adminReply == existing().adminReply &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['decision', 'note', 'customerName', 'userEmail', 'updatedAt'])
+            )
+          );
+        allow delete: if isVerifiedUser() &&
+          isValidId(shipmentId) &&
+          (request.auth.uid == userId || isAdmin());
+      }
+    }
+
+    match /customerSaves/{userId} {
+      allow get: if isVerifiedUser() && request.auth.uid == userId;
+      allow list: if false;
+      allow create, update: if isVerifiedUser() &&
+        request.auth.uid == userId &&
+        isValidCustomerSaves(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isVerifiedUser() && request.auth.uid == userId;
     }
 
     match /admins/{adminUid} {
       allow get: if isVerifiedUser() && request.auth.uid == adminUid;
       allow list, create, update, delete: if false;
+    }
+
+    match /adminConfig/{configId} {
+      allow get: if isValidId(configId) && configId == 'terminal';
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        isValidId(configId) &&
+        configId == 'terminal' &&
+        isValidAdminConfig(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
     }
   }
 }

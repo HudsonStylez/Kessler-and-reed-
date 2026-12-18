@@ -139,6 +139,7 @@ export const CORRIDOR_PRESETS: CorridorPreset[] = [
         lat: 52.52,
         lng: 13.405,
         note: 'Am Nordhafen 18 Export Hub — Seal & Manifest Verified',
+        checkStatus: 'cleared',
       },
       {
         id: 'cp-2',
@@ -148,6 +149,7 @@ export const CORRIDOR_PRESETS: CorridorPreset[] = [
         lat: 53.5511,
         lng: 9.9937,
         note: 'Elbe Export Terminal & Atlantic Container Loading',
+        checkStatus: 'cleared',
       },
       {
         id: 'cp-3',
@@ -157,6 +159,7 @@ export const CORRIDOR_PRESETS: CorridorPreset[] = [
         lat: 40.7357,
         lng: -74.1724,
         note: 'Port Newark US Customs Bonded Clearance',
+        checkStatus: 'cleared',
       },
       {
         id: 'cp-4',
@@ -166,6 +169,7 @@ export const CORRIDOR_PRESETS: CorridorPreset[] = [
         lat: 41.8781,
         lng: -87.6298,
         note: 'Midwest Line-Haul Relay & Axle Inspection',
+        checkStatus: 'inspection',
       },
       {
         id: 'cp-5',
@@ -175,6 +179,7 @@ export const CORRIDOR_PRESETS: CorridorPreset[] = [
         lat: 41.2814,
         lng: -95.9367,
         note: 'Omaha North Receiving Corridor (Final Delivery)',
+        checkStatus: 'pending',
       },
     ],
   },
@@ -187,11 +192,11 @@ export const CORRIDOR_PRESETS: CorridorPreset[] = [
     totalDistanceMiles: 1004,
     serviceLevel: 'Priority Dedicated',
     checkpoints: [
-      { id: 'cp-1', city: 'Denver', state: 'CO', mileMarker: 0, lat: 39.7392, lng: -104.9903, note: 'Mountain Hub Dispatch' },
-      { id: 'cp-2', city: 'North Platte', state: 'NE', mileMarker: 268, lat: 41.1239, lng: -100.7654, note: 'I-80 Eastbound Fuel & Seal Check' },
-      { id: 'cp-3', city: 'Omaha', state: 'NE', mileMarker: 536, lat: 41.2565, lng: -95.9345, note: 'Missouri River Weigh & Relay' },
-      { id: 'cp-4', city: 'Des Moines', state: 'IA', mileMarker: 675, lat: 41.5868, lng: -93.625, note: 'Central Plains Line-Haul Scan' },
-      { id: 'cp-5', city: 'Chicago', state: 'IL', mileMarker: 1004, lat: 41.8781, lng: -87.6298, note: 'Midwest Private Receiving Terminal' },
+      { id: 'cp-1', city: 'Denver', state: 'CO', mileMarker: 0, lat: 39.7392, lng: -104.9903, note: 'Mountain Hub Dispatch', checkStatus: 'cleared' },
+      { id: 'cp-2', city: 'North Platte', state: 'NE', mileMarker: 268, lat: 41.1239, lng: -100.7654, note: 'I-80 Eastbound Fuel & Seal Check', checkStatus: 'cleared' },
+      { id: 'cp-3', city: 'Omaha', state: 'NE', mileMarker: 536, lat: 41.2565, lng: -95.9345, note: 'Missouri River Weigh & Relay', checkStatus: 'cleared' },
+      { id: 'cp-4', city: 'Des Moines', state: 'IA', mileMarker: 675, lat: 41.5868, lng: -93.625, note: 'Central Plains Line-Haul Scan', checkStatus: 'cleared' },
+      { id: 'cp-5', city: 'Chicago', state: 'IL', mileMarker: 1004, lat: 41.8781, lng: -87.6298, note: 'Midwest Private Receiving Terminal', checkStatus: 'pending' },
     ],
   },
   {
@@ -203,11 +208,11 @@ export const CORRIDOR_PRESETS: CorridorPreset[] = [
     totalDistanceMiles: 1435,
     serviceLevel: 'Express Line Haul',
     checkpoints: [
-      { id: 'cp-1', city: 'Los Angeles', state: 'CA', mileMarker: 0, lat: 34.0522, lng: -118.2437, note: 'Pacific Basin Cargo Gate' },
-      { id: 'cp-2', city: 'Phoenix', state: 'AZ', mileMarker: 372, lat: 33.4484, lng: -112.074, note: 'Sonoran Corridor Inspection' },
-      { id: 'cp-3', city: 'El Paso', state: 'TX', mileMarker: 802, lat: 31.7619, lng: -106.485, note: 'West Texas Relay Hub' },
-      { id: 'cp-4', city: 'Abilene', state: 'TX', mileMarker: 1252, lat: 32.4487, lng: -99.7331, note: 'I-20 Eastbound Express Scan' },
-      { id: 'cp-5', city: 'Dallas', state: 'TX', mileMarker: 1435, lat: 32.7767, lng: -96.797, note: 'North Texas Distribution Dock' },
+      { id: 'cp-1', city: 'Los Angeles', state: 'CA', mileMarker: 0, lat: 34.0522, lng: -118.2437, note: 'Pacific Basin Cargo Gate', checkStatus: 'cleared' },
+      { id: 'cp-2', city: 'Phoenix', state: 'AZ', mileMarker: 372, lat: 33.4484, lng: -112.074, note: 'Sonoran Corridor Inspection', checkStatus: 'cleared' },
+      { id: 'cp-3', city: 'El Paso', state: 'TX', mileMarker: 802, lat: 31.7619, lng: -106.485, note: 'West Texas Relay Hub', checkStatus: 'pending' },
+      { id: 'cp-4', city: 'Abilene', state: 'TX', mileMarker: 1252, lat: 32.4487, lng: -99.7331, note: 'I-20 Eastbound Express Scan', checkStatus: 'pending' },
+      { id: 'cp-5', city: 'Dallas', state: 'TX', mileMarker: 1435, lat: 32.7767, lng: -96.797, note: 'North Texas Distribution Dock', checkStatus: 'pending' },
     ],
   },
   {
@@ -219,19 +224,44 @@ export const CORRIDOR_PRESETS: CorridorPreset[] = [
     totalDistanceMiles: 862,
     serviceLevel: 'Standard Private Freight',
     checkpoints: [
-      { id: 'cp-1', city: 'Atlanta', state: 'GA', mileMarker: 0, lat: 33.749, lng: -84.388, note: 'Southeast Freight Terminal' },
-      { id: 'cp-2', city: 'Charlotte', state: 'NC', mileMarker: 245, lat: 35.2271, lng: -80.8431, note: 'Piedmont Relay Checkpoint' },
-      { id: 'cp-3', city: 'Richmond', state: 'VA', mileMarker: 534, lat: 37.5407, lng: -77.436, note: 'I-95 Northbound Weigh Station' },
-      { id: 'cp-4', city: 'Baltimore', state: 'MD', mileMarker: 682, lat: 39.2904, lng: -76.6122, note: 'Chesapeake Corridor Approach' },
-      { id: 'cp-5', city: 'Newark', state: 'NJ', mileMarker: 862, lat: 40.7357, lng: -74.1724, note: 'Tri-State Port Gateway Dock' },
+      { id: 'cp-1', city: 'Atlanta', state: 'GA', mileMarker: 0, lat: 33.749, lng: -84.388, note: 'Southeast Freight Terminal', checkStatus: 'cleared' },
+      { id: 'cp-2', city: 'Charlotte', state: 'NC', mileMarker: 245, lat: 35.2271, lng: -80.8431, note: 'Piedmont Relay Checkpoint', checkStatus: 'cleared' },
+      { id: 'cp-3', city: 'Richmond', state: 'VA', mileMarker: 534, lat: 37.5407, lng: -77.436, note: 'I-95 Northbound Weigh Station', checkStatus: 'pending' },
+      { id: 'cp-4', city: 'Baltimore', state: 'MD', mileMarker: 682, lat: 39.2904, lng: -76.6122, note: 'Chesapeake Corridor Approach', checkStatus: 'pending' },
+      { id: 'cp-5', city: 'Newark', state: 'NJ', mileMarker: 862, lat: 40.7357, lng: -74.1724, note: 'Tri-State Port Gateway Dock', checkStatus: 'pending' },
     ],
   },
 ];
 
+export const DEFAULT_DOSSIER_SECURITY_FIELDS = {
+  securityCheckStatus: 'verified' as const,
+  securityFacility: 'Port Newark Bonded Customs Gateway',
+  securityCheckNote:
+    'Tamper-evident cargo seal verified intact; axle weight and export manifest cleared for US interstate corridor.',
+  securityOfficerRef: 'Inspector M. Weber · EU-4419',
+  lastCheckupLabel: 'Dec 18, 2026 · 10:15 EST',
+  allowWaitReviewOption: true,
+};
+
+export function normalizeDossier(raw: Partial<FullShipmentBundle['dossier']> | null | undefined): FullShipmentBundle['dossier'] {
+  const base = DEFAULT_BERLIN_OMAHA_BUNDLE.dossier;
+  return {
+    ...base,
+    ...(raw || {}),
+    securityCheckStatus: raw?.securityCheckStatus || DEFAULT_DOSSIER_SECURITY_FIELDS.securityCheckStatus,
+    securityFacility: raw?.securityFacility ?? DEFAULT_DOSSIER_SECURITY_FIELDS.securityFacility,
+    securityCheckNote: raw?.securityCheckNote ?? DEFAULT_DOSSIER_SECURITY_FIELDS.securityCheckNote,
+    securityOfficerRef: raw?.securityOfficerRef ?? DEFAULT_DOSSIER_SECURITY_FIELDS.securityOfficerRef,
+    lastCheckupLabel: raw?.lastCheckupLabel ?? DEFAULT_DOSSIER_SECURITY_FIELDS.lastCheckupLabel,
+    allowWaitReviewOption:
+      typeof raw?.allowWaitReviewOption === 'boolean' ? raw.allowWaitReviewOption : true,
+  };
+}
+
 export const DEFAULT_BERLIN_OMAHA_BUNDLE: FullShipmentBundle = {
   preview: {
     trackingNumber: 'KRS-7419-DE',
-    ownerId: 'demo-dispatcher',
+    ownerId: 'showcase-dispatch',
     carrierName: 'Kessler & Reed Spedition GmbH',
     branchLabel: 'Berlin HQ · Transatlantic & Omaha Relay',
     serviceLevel: 'Priority Transatlantic Express',
@@ -266,6 +296,13 @@ export const DEFAULT_BERLIN_OMAHA_BUNDLE: FullShipmentBundle = {
       'Standard customs bond cleared at Port Newark Gateway. Proceed directly to Omaha receiving dock.',
     waitReviewDays: 30,
     reshipmentFeeUsd: 320,
+    securityCheckStatus: 'verified',
+    securityFacility: 'Port Newark Bonded Customs Gateway',
+    securityCheckNote:
+      'Tamper-evident seal #DE-KR-88412 verified; automated X-ray manifest and 740 lb weight matched.',
+    securityOfficerRef: 'Inspector M. Weber · EU-4419',
+    lastCheckupLabel: 'Dec 17, 2026 · 16:40 EST',
+    allowWaitReviewOption: true,
   },
   roadUpdates: [
     {
@@ -321,7 +358,7 @@ export const RECENT_ENROUTE_SLIDES: FullShipmentBundle[] = [
   {
     preview: {
       trackingNumber: 'KRS-5028-US',
-      ownerId: 'demo-dispatcher',
+      ownerId: 'showcase-dispatch',
       carrierName: 'Kessler & Reed North America',
       branchLabel: 'Port Newark Customs & East Coast Desk',
       serviceLevel: 'Priority Dedicated',
@@ -336,7 +373,10 @@ export const RECENT_ENROUTE_SLIDES: FullShipmentBundle[] = [
       pauseReason: 'Security & Road Block Clearance Hold at Port Newark Gate 3.',
       estimatedArrival: 'Pending Road Clearance',
       currentLocationLabel: 'Port Newark Bonded Inspection Gate, NJ',
-      checkpoints: CORRIDOR_PRESETS[0].checkpoints.slice(1, 4),
+      checkpoints: CORRIDOR_PRESETS[0].checkpoints.slice(1, 4).map((cp, idx) => ({
+        ...cp,
+        checkStatus: idx === 2 ? 'hold' : 'cleared',
+      })),
     },
     dossier: {
       recipientName: 'Northside Precision Lab',
@@ -355,6 +395,13 @@ export const RECENT_ENROUTE_SLIDES: FullShipmentBundle[] = [
         '1. Settle $485.00 bonded road clearance fee to proceed immediately.\n2. Confirm consignee receiving bay contact.\n3. Or select 30-day company review before re-dispatch at revised freight rate.',
       waitReviewDays: 30,
       reshipmentFeeUsd: 340,
+      securityCheckStatus: 'hold_active',
+      securityFacility: 'Port Newark Customs Inspection Bay 3, NJ',
+      securityCheckNote:
+        'Secondary bonded corridor scan flagged for interstate road clearance release prior to I-80 dispatch.',
+      securityOfficerRef: 'Supervisor D. Kowalski · CBP-NJ-882',
+      lastCheckupLabel: 'Dec 18, 2026 · 10:15 EST',
+      allowWaitReviewOption: true,
     },
     roadUpdates: [
       {
@@ -384,7 +431,7 @@ export const RECENT_ENROUTE_SLIDES: FullShipmentBundle[] = [
   {
     preview: {
       trackingNumber: 'KRS-3194-US',
-      ownerId: 'demo-dispatcher',
+      ownerId: 'showcase-dispatch',
       carrierName: 'Kessler & Reed Midwest Line-Haul',
       branchLabel: 'Chicago Hub · I-80 Corridor Division',
       serviceLevel: 'Express Line Haul',
@@ -417,6 +464,13 @@ export const RECENT_ENROUTE_SLIDES: FullShipmentBundle[] = [
       releaseRequirements: 'Cleared for final-mile metropolitan approach.',
       waitReviewDays: 30,
       reshipmentFeeUsd: 210,
+      securityCheckStatus: 'cleared',
+      securityFacility: 'Chicago I-80 Relay & Weigh Facility',
+      securityCheckNote:
+        'All diagnostic crates verified intact; temperature and tamper seals passed final corridor check.',
+      securityOfficerRef: 'Inspector R. Soto · IL-319',
+      lastCheckupLabel: 'Dec 18, 2026 · 15:40 CST',
+      allowWaitReviewOption: true,
     },
     roadUpdates: [
       {

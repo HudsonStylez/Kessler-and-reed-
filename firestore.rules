@@ -180,6 +180,12 @@ service cloud.firestore {
         'releaseRequirements',
         'waitReviewDays',
         'reshipmentFeeUsd',
+        'securityCheckStatus',
+        'securityFacility',
+        'securityCheckNote',
+        'securityOfficerRef',
+        'lastCheckupLabel',
+        'allowWaitReviewOption',
         'updatedAt'
       ]) &&
       data.keys().hasOnly([
@@ -198,6 +204,12 @@ service cloud.firestore {
         'releaseRequirements',
         'waitReviewDays',
         'reshipmentFeeUsd',
+        'securityCheckStatus',
+        'securityFacility',
+        'securityCheckNote',
+        'securityOfficerRef',
+        'lastCheckupLabel',
+        'allowWaitReviewOption',
         'updatedAt'
       ]) &&
       data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 100 &&
@@ -215,6 +227,12 @@ service cloud.firestore {
       data.releaseRequirements is string && data.releaseRequirements.size() <= 400 &&
       data.waitReviewDays is number && data.waitReviewDays >= 1 && data.waitReviewDays <= 90 &&
       data.reshipmentFeeUsd is number && data.reshipmentFeeUsd >= 0 && data.reshipmentFeeUsd <= 100000 &&
+      data.securityCheckStatus in ['verified', 'inspection_required', 'hold_active', 'cleared'] &&
+      data.securityFacility is string && data.securityFacility.size() <= 120 &&
+      data.securityCheckNote is string && data.securityCheckNote.size() <= 300 &&
+      data.securityOfficerRef is string && data.securityOfficerRef.size() <= 80 &&
+      data.lastCheckupLabel is string && data.lastCheckupLabel.size() <= 60 &&
+      data.allowWaitReviewOption is bool &&
       data.updatedAt is timestamp;
     }
 
@@ -253,12 +271,33 @@ service cloud.firestore {
     }
 
     function isValidCustomerResponse(data) {
-      return data.keys().hasAll(['userId', 'userEmail', 'decision', 'note', 'updatedAt']) &&
-        data.keys().hasOnly(['userId', 'userEmail', 'decision', 'note', 'updatedAt']) &&
+      return data.keys().hasAll([
+          'userId',
+          'userEmail',
+          'customerName',
+          'decision',
+          'note',
+          'adminStatus',
+          'adminReply',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId',
+          'userEmail',
+          'customerName',
+          'decision',
+          'note',
+          'adminStatus',
+          'adminReply',
+          'updatedAt'
+        ]) &&
         data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
         data.userEmail is string && data.userEmail.size() <= 120 &&
-        data.decision in ['pay_clearance', 'wait_30_days'] &&
+        data.customerName is string && data.customerName.size() <= 100 &&
+        data.decision in ['pay_clearance', 'wait_30_days', 'acknowledge_checkup'] &&
         data.note is string && data.note.size() <= 240 &&
+        data.adminStatus in ['pending_review', 'acknowledged', 'clearance_confirmed', 'review_scheduled'] &&
+        data.adminReply is string && data.adminReply.size() <= 240 &&
         data.updatedAt is timestamp;
     }
 
@@ -337,8 +376,7 @@ service cloud.firestore {
       match /private/{docId} {
         allow get: if isVerifiedUser() &&
           isValidId(shipmentId) &&
-          docId == 'dossier' &&
-          exists(/databases/$(database)/documents/shipments/$(shipmentId));
+          docId == 'dossier';
         allow list: if false;
         allow create, update: if isVerifiedUser() &&
           isValidId(shipmentId) &&
@@ -354,11 +392,9 @@ service cloud.firestore {
       match /roadUpdates/{updateId} {
         allow get: if isVerifiedUser() &&
           isValidId(shipmentId) &&
-          isValidId(updateId) &&
-          exists(/databases/$(database)/documents/shipments/$(shipmentId));
+          isValidId(updateId);
         allow list: if isVerifiedUser() &&
-          resource.data.shipmentId == shipmentId &&
-          exists(/databases/$(database)/documents/shipments/$(shipmentId));
+          resource.data.shipmentId == shipmentId;
         allow create: if isVerifiedUser() &&
           isValidId(shipmentId) &&
           isValidId(updateId) &&
@@ -385,13 +421,29 @@ service cloud.firestore {
           (request.auth.uid == userId || isAdmin() || get(/databases/$(database)/documents/shipments/$(shipmentId)).data.ownerId == request.auth.uid);
         allow list: if isVerifiedUser() &&
           (isAdmin() || get(/databases/$(database)/documents/shipments/$(shipmentId)).data.ownerId == request.auth.uid);
-        allow create, update: if isVerifiedUser() &&
+        allow create: if isVerifiedUser() &&
           isValidId(shipmentId) &&
           request.auth.uid == userId &&
           isValidCustomerResponse(incoming()) &&
           incoming().userId == request.auth.uid &&
+          incoming().adminStatus == 'pending_review' &&
+          incoming().adminReply == '' &&
           incoming().updatedAt == request.time &&
           exists(/databases/$(database)/documents/shipments/$(shipmentId));
+        allow update: if isVerifiedUser() &&
+          isValidId(shipmentId) &&
+          isValidCustomerResponse(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/shipments/$(shipmentId)) && (
+            (isAdmin() || get(/databases/$(database)/documents/shipments/$(shipmentId)).data.ownerId == request.auth.uid) ||
+            (
+              request.auth.uid == userId &&
+              incoming().adminStatus == existing().adminStatus &&
+              incoming().adminReply == existing().adminReply &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['decision', 'note', 'customerName', 'userEmail', 'updatedAt'])
+            )
+          );
         allow delete: if isVerifiedUser() &&
           isValidId(shipmentId) &&
           (request.auth.uid == userId || isAdmin());

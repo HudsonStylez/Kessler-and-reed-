@@ -85,7 +85,7 @@
     },
     "PrivateDossier": {
       "title": "PrivateDossier",
-      "description": "Authenticated consignee dossier gated behind Google Sign-In including clearance fees, release requirements, and 30-day review reshipment pricing.",
+      "description": "Authenticated consignee dossier gated behind Google Sign-In including security checkup inspection records, clearance fees, release requirements, and review reshipment pricing.",
       "type": "object",
       "properties": {
         "recipientName": { "type": "string", "minLength": 1, "maxLength": 100 },
@@ -103,6 +103,15 @@
         "releaseRequirements": { "type": "string", "maxLength": 400 },
         "waitReviewDays": { "type": "number" },
         "reshipmentFeeUsd": { "type": "number" },
+        "securityCheckStatus": {
+          "type": "string",
+          "enum": ["verified", "inspection_required", "hold_active", "cleared"]
+        },
+        "securityFacility": { "type": "string", "maxLength": 120 },
+        "securityCheckNote": { "type": "string", "maxLength": 300 },
+        "securityOfficerRef": { "type": "string", "maxLength": 80 },
+        "lastCheckupLabel": { "type": "string", "maxLength": 60 },
+        "allowWaitReviewOption": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -121,6 +130,12 @@
         "releaseRequirements",
         "waitReviewDays",
         "reshipmentFeeUsd",
+        "securityCheckStatus",
+        "securityFacility",
+        "securityCheckNote",
+        "securityOfficerRef",
+        "lastCheckupLabel",
+        "allowWaitReviewOption",
         "updatedAt"
       ]
     },
@@ -153,16 +168,31 @@
     },
     "CustomerResponse": {
       "title": "CustomerResponse",
-      "description": "Authenticated consignee clearance selection (settle clearance fee or select 30-day company review & re-dispatch).",
+      "description": "Authenticated consignee clearance selection, checkup acknowledgement, and dispatch reply tracking.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "userEmail": { "type": "string", "maxLength": 120 },
-        "decision": { "type": "string", "enum": ["pay_clearance", "wait_30_days"] },
+        "customerName": { "type": "string", "maxLength": 100 },
+        "decision": { "type": "string", "enum": ["pay_clearance", "wait_30_days", "acknowledge_checkup"] },
         "note": { "type": "string", "maxLength": 240 },
+        "adminStatus": {
+          "type": "string",
+          "enum": ["pending_review", "acknowledged", "clearance_confirmed", "review_scheduled"]
+        },
+        "adminReply": { "type": "string", "maxLength": 240 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["userId", "userEmail", "decision", "note", "updatedAt"]
+      "required": [
+        "userId",
+        "userEmail",
+        "customerName",
+        "decision",
+        "note",
+        "adminStatus",
+        "adminReply",
+        "updatedAt"
+      ]
     },
     "CustomerSaves": {
       "title": "CustomerSaves",
@@ -205,7 +235,7 @@
     },
     "/shipments/{shipmentId}/private/{docId}": {
       "schema": { "$ref": "#/entities/PrivateDossier" },
-      "description": "Authenticated consignee dossier, clearance fees, and release requirements."
+      "description": "Authenticated consignee dossier, security checkup records, clearance fees, and release requirements."
     },
     "/shipments/{shipmentId}/roadUpdates/{updateId}": {
       "schema": { "$ref": "#/entities/RoadUpdate" },
@@ -213,7 +243,7 @@
     },
     "/shipments/{shipmentId}/customerResponse/{userId}": {
       "schema": { "$ref": "#/entities/CustomerResponse" },
-      "description": "Consignee clearance or 30-day review choice."
+      "description": "Consignee clearance choice, checkup acknowledgement, and operator reply status."
     },
     "/customerSaves/{userId}": {
       "schema": { "$ref": "#/entities/CustomerSaves" },

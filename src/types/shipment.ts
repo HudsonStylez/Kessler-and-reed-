@@ -19,6 +19,14 @@ export type ServiceLevel =
   | 'Express Line Haul'
   | 'Standard Private Freight';
 
+export type CheckpointCheckStatus = 'cleared' | 'inspection' | 'hold' | 'pending';
+
+export type SecurityCheckStatus =
+  | 'verified'
+  | 'inspection_required'
+  | 'hold_active'
+  | 'cleared';
+
 export interface RouteCheckpoint {
   id: string;
   city: string;
@@ -27,6 +35,7 @@ export interface RouteCheckpoint {
   lat: number;
   lng: number;
   note: string;
+  checkStatus?: CheckpointCheckStatus;
 }
 
 export interface RoadUpdateItem {
@@ -80,14 +89,23 @@ export interface PrivateDossier {
   releaseRequirements: string;
   waitReviewDays: number;
   reshipmentFeeUsd: number;
+  securityCheckStatus: SecurityCheckStatus;
+  securityFacility: string;
+  securityCheckNote: string;
+  securityOfficerRef: string;
+  lastCheckupLabel: string;
+  allowWaitReviewOption: boolean;
   updatedAt?: unknown;
 }
 
 export interface CustomerResponseRecord {
   userId: string;
   userEmail: string;
-  decision: 'pay_clearance' | 'wait_30_days';
+  customerName: string;
+  decision: 'pay_clearance' | 'wait_30_days' | 'acknowledge_checkup';
   note: string;
+  adminStatus: 'pending_review' | 'acknowledged' | 'clearance_confirmed' | 'review_scheduled';
+  adminReply: string;
   updatedAt?: unknown;
 }
 
