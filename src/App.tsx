@@ -330,21 +330,25 @@ export function AppContent({ mapsQuotaExceeded, mapsAuthFailed }: AppContentProp
       }
       return null;
     }
-    if (user && user.emailVerified && savedCodes.length > 0) {
-      return savedCodes[0];
+    if (user && user.emailVerified && customerPage === 'dashboard') {
+      if (savedCodes.length > 0) {
+        return savedCodes[0];
+      }
+      if (adminShipments.length > 0) {
+        return (
+          adminShipments.find((s) => s.trackingNumber === selectedAdminCode)?.trackingNumber ||
+          adminShipments[0].trackingNumber
+        );
+      }
+      return DEFAULT_BERLIN_OMAHA_BUNDLE.preview.trackingNumber;
     }
-    if (adminShipments.length > 0) {
-      return (
-        adminShipments.find((s) => s.trackingNumber === selectedAdminCode)?.trackingNumber ||
-        adminShipments[0].trackingNumber
-      );
-    }
-    return DEFAULT_BERLIN_OMAHA_BUNDLE.preview.trackingNumber;
+    return null;
   }, [
     requestedTrackCode,
     trackedExistsInFirestore,
     showcaseBundlesMap,
     user,
+    customerPage,
     savedCodes,
     adminShipments,
     selectedAdminCode,
@@ -389,11 +393,16 @@ export function AppContent({ mapsQuotaExceeded, mapsAuthFailed }: AppContentProp
       return null;
     }
 
+    // Never expose any consignment tracking ID on the public homepage by default
+    if (!(user && user.emailVerified && customerPage === 'dashboard')) {
+      return null;
+    }
+
     if (activeLiveCloudExists && activeLiveCloudPreview) {
       return activeLiveCloudPreview;
     }
 
-    if (user && user.emailVerified && savedCodes.length > 0) {
+    if (savedCodes.length > 0) {
       const firstSaved = savedCodes[0];
       if (savedShipmentPreviews[firstSaved]) {
         return savedShipmentPreviews[firstSaved];
@@ -422,6 +431,7 @@ export function AppContent({ mapsQuotaExceeded, mapsAuthFailed }: AppContentProp
     activeLiveCloudExists,
     activeLiveCloudPreview,
     user,
+    customerPage,
     savedCodes,
     savedShipmentPreviews,
     adminShipments,
@@ -753,6 +763,14 @@ export function AppContent({ mapsQuotaExceeded, mapsAuthFailed }: AppContentProp
     window.history.pushState({}, '', nextUrl);
   };
 
+  const handleClearTrackingCode = () => {
+    setRequestedTrackCode(null);
+    setTrackedPreview(null);
+    setTrackedExistsInFirestore(false);
+    setLookupError(null);
+    window.history.pushState({}, '', window.location.pathname);
+  };
+
   const handleToggleSaveCode = async (code: string) => {
     if (!user || !user.emailVerified) return;
     const cleaned = code.trim().toUpperCase();
@@ -780,7 +798,11 @@ export function AppContent({ mapsQuotaExceeded, mapsAuthFailed }: AppContentProp
 
   const handleJumpSection = useCallback((sectionId: string) => {
     window.setTimeout(() => {
-      const el = document.getElementById(sectionId);
+      const el =
+        document.getElementById(sectionId) ||
+        (sectionId === 'route-corridor'
+          ? document.getElementById('route-corridor-fallback')
+          : null);
       if (el) {
         el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
@@ -1065,7 +1087,9 @@ export function AppContent({ mapsQuotaExceeded, mapsAuthFailed }: AppContentProp
             loading={trackedLoading}
             dossierLoading={dossierLoading}
             lookupError={lookupError}
+            hasActiveSearch={Boolean(requestedTrackCode)}
             onLookupTrackingCode={handleLookupTrackingCode}
+            onClearLookup={handleClearTrackingCode}
             onToggleSaveCode={handleToggleSaveCode}
             onSubmitCustomerDecision={handleSubmitCustomerDecision}
             onTriggerSignIn={() => handleSignIn(true)}

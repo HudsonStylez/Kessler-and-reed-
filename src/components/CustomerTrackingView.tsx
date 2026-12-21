@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
@@ -11,9 +11,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Compass,
   Copy,
   DollarSign,
+  Eye,
   FileText,
+  Layers,
   LayoutDashboard,
   Lock,
   LogIn,
@@ -21,6 +24,8 @@ import {
   MapPin,
   Package,
   PauseCircle,
+  Route,
+  Satellite,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -64,7 +69,9 @@ interface CustomerTrackingViewProps {
   loading: boolean;
   dossierLoading: boolean;
   lookupError: string | null;
+  hasActiveSearch: boolean;
   onLookupTrackingCode: (code: string) => void;
+  onClearLookup: () => void;
   onToggleSaveCode: (code: string) => Promise<void>;
   onSubmitCustomerDecision: (
     decision: 'pay_clearance' | 'wait_30_days' | 'acknowledge_checkup',
@@ -72,6 +79,14 @@ interface CustomerTrackingViewProps {
   ) => Promise<void>;
   onTriggerSignIn: () => void;
 }
+
+function maskTrackingCode(code: string): string {
+  const parts = code.split('-');
+  const suffix = parts.length > 1 ? parts[parts.length - 1] : '';
+  return suffix ? `•••-••••-${suffix}` : '•••-••••';
+}
+
+type PreviewOptionTab = 'map' | 'stops' | 'security' | 'photos';
 
 const STATUS_DISPLAY: Record<
   ShipmentStatus,
@@ -167,65 +182,104 @@ export function CustomerTrackingView({
   loading,
   dossierLoading,
   lookupError,
+  hasActiveSearch,
   onLookupTrackingCode,
+  onClearLookup,
   onToggleSaveCode,
   onSubmitCustomerDecision,
   onTriggerSignIn,
 }: CustomerTrackingViewProps) {
-  const [searchCode, setSearchCode] = useState(preview?.trackingNumber || '');
+  const [searchCode, setSearchCode] = useState(hasActiveSearch && preview ? preview.trackingNumber : '');
   const [copiedLink, setCopiedLink] = useState(false);
   const [lightboxUpdate, setLightboxUpdate] = useState<RoadUpdateItem | null>(null);
   const [showBolModal, setShowBolModal] = useState(false);
   const [slideOffset, setSlideOffset] = useState(0);
-  const [liveSimMiles, setLiveSimMiles] = useState<number | null>(null);
   const [decisionNote, setDecisionNote] = useState('');
   const [submittingDecision, setSubmittingDecision] = useState(false);
+  const [selectedOption, setSelectedOption] = useState<PreviewOptionTab>('map');
+  const [signInPromptReason, setSignInPromptReason] = useState<string | null>(null);
+  const [inputHintNotice, setInputHintNotice] = useState<string | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const lastScrolledCodeRef = useRef<string | null>(null);
 
+  // Sync search bar ONLY when an explicit lookup is active — never pre-fill default confidential IDs
   useEffect(() => {
-    if (preview?.trackingNumber) {
+    if (hasActiveSearch && preview?.trackingNumber) {
       setSearchCode(preview.trackingNumber);
+      setInputHintNotice(null);
+      if (lastScrolledCodeRef.current !== preview.trackingNumber && pageMode === 'homepage') {
+        lastScrolledCodeRef.current = preview.trackingNumber;
+        setSelectedOption('map');
+        setSignInPromptReason(null);
+        window.setTimeout(() => {
+          const el = document.getElementById('search-results-options');
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        }, 90);
+      }
+    } else if (!hasActiveSearch && pageMode === 'homepage') {
+      lastScrolledCodeRef.current = null;
+      setSearchCode('');
+      setSignInPromptReason(null);
     }
-    setLiveSimMiles(null);
-  }, [preview?.trackingNumber, preview?.distanceCoveredMiles]);
+  }, [hasActiveSearch, preview?.trackingNumber, pageMode]);
 
-  // Smooth live corridor movement updates while shipment is actively in motion
-  useEffect(() => {
-    if (
-      !preview ||
-      preview.isPaused ||
-      preview.status === 'paused' ||
-      preview.status === 'customs_hold' ||
-      preview.status === 'delivered' ||
-      preview.distanceCoveredMiles >= preview.totalDistanceMiles
-    ) {
-      setLiveSimMiles(null);
-      return;
-    }
-
-    const baseMiles = preview.distanceCoveredMiles;
-    const startTime = Date.now();
-    const timer = window.setInterval(() => {
-      const elapsedSec = (Date.now() - startTime) / 1000;
-      const delta = Math.min(18, elapsedSec * 0.25);
-      setLiveSimMiles(Math.min(preview.totalDistanceMiles, baseMiles + delta));
-    }, 1000);
-
-    return () => window.clearInterval(timer);
-  }, [
-    preview?.trackingNumber,
-    preview?.distanceCoveredMiles,
-    preview?.totalDistanceMiles,
-    preview?.isPaused,
-    preview?.status,
-  ]);
-
-  const displayedMiles = liveSimMiles ?? preview?.distanceCoveredMiles ?? 0;
+  // Exact admin-synced corridor mileage (zero drift between admin updates & customer displays)
+  const displayedMiles = preview?.distanceCoveredMiles ?? 0;
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const cleaned = searchCode.trim().toUpperCase();
-    if (!cleaned) return;
+    if (!cleaned) {
+      setInputHintNotice('Enter your private dispatch code (format XXX-0000-XX) to view live options.');
+      searchInputRef.current?.focus();
+      return;
+    }
+    setInputHintNotice(null);
+    lastScrolledCodeRef.current = null;
     onLookupTrackingCode(cleaned);
+  };
+
+  const handleFocusConfidentialLookup = (routeLabel: string) => {
+    setInputHintNotice(
+      `To protect consignee privacy, enter the tracking code from your dispatch notice for ${routeLabel}.`,
+    );
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, 280);
+  };
+
+  const handleSelectPreviewOption = (option: PreviewOptionTab) => {
+    setSelectedOption(option);
+    if (option === 'map') {
+      setSignInPromptReason(null);
+      window.setTimeout(() => {
+        document.getElementById('route-corridor')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+      return;
+    }
+    if (option === 'stops') {
+      setSignInPromptReason(null);
+      window.setTimeout(() => {
+        document.getElementById('route-checkpoints')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+      return;
+    }
+    if (isSignedIn) {
+      onChangePageMode('dashboard');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setSignInPromptReason(
+      option === 'security'
+        ? 'Sign in with Google to view clearer security checkup reports, tamper-seal audit logs, clearance fees, and release options for this consignment.'
+        : 'Sign in with Google to view clearer checkpoint photographs, verified street delivery address, official Bill of Lading, and operator replies.',
+    );
+    window.setTimeout(() => {
+      document.getElementById('signin-clear-view-notice')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
   };
 
   const handleCopyShareLink = async () => {
@@ -376,7 +430,7 @@ export function CustomerTrackingView({
 
   // Shared Route Milestone Rail
   const renderMilestoneRail = (activePreview: ShipmentPreview) => (
-    <section className="bg-white border border-slate-200 rounded-2xl p-5">
+    <section id="route-checkpoints" className="bg-white border border-slate-200 rounded-2xl p-5">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
         <div>
           <h2 className="text-sm font-bold text-slate-900">
@@ -440,33 +494,48 @@ export function CustomerTrackingView({
     </section>
   );
 
-  // Shared Search Bar Form Block
+  // Shared Search Bar Form Block (never reveals confidential default tracking numbers)
   const renderSearchBar = (compact = false) => (
     <form onSubmit={handleSubmit} className="space-y-2.5">
       {!compact && (
-        <label htmlFor="tracking-search" className="block text-xs font-semibold text-slate-700">
-          Enter Dispatch Tracking Number
-        </label>
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor="tracking-search" className="block text-xs font-semibold text-slate-800">
+            Confidential Dispatch Lookup
+          </label>
+          <span className="text-[11px] font-mono text-slate-500">Format: XXX-0000-XX</span>
+        </div>
       )}
       <div className="flex flex-col sm:flex-row gap-2">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
-            id="tracking-search"
+            ref={compact ? undefined : searchInputRef}
+            id={compact ? 'dashboard-tracking-search' : 'tracking-search'}
             type="text"
+            autoComplete="off"
+            spellCheck={false}
             value={searchCode}
-            onChange={(e) => setSearchCode(e.target.value.toUpperCase())}
-            placeholder="e.g. KRS-7419-DE"
-            className="w-full pl-10 pr-3 py-2.5 text-sm font-mono bg-slate-50 border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:bg-white"
+            onChange={(e) => {
+              setSearchCode(e.target.value.toUpperCase());
+              if (inputHintNotice) setInputHintNotice(null);
+            }}
+            placeholder={compact ? 'Enter dispatch code...' : 'Enter private dispatch code'}
+            className="w-full pl-10 pr-3 py-2.5 text-sm font-mono tracking-wide bg-slate-50 border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 placeholder:font-sans placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-slate-900 focus:bg-white"
           />
         </div>
         <button
           type="submit"
           className="px-5 py-2.5 text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
-          Track Shipment
+          Track Dispatch
         </button>
       </div>
+      {!compact && (
+        <p className="text-xs text-slate-600 leading-relaxed">
+          {inputHintNotice ||
+            'Enter the private tracking ID from your dispatch confirmation to unlock live route options, coordinates, and map views.'}
+        </p>
+      )}
     </form>
   );
 
@@ -1238,24 +1307,20 @@ export function CustomerTrackingView({
           <div className="lg:col-span-5 bg-white text-slate-900 rounded-2xl p-5 sm:p-6 border border-slate-200 space-y-4">
             {renderSearchBar(false)}
 
-            <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-slate-500">Quick inspect:</span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {RECENT_ENROUTE_SLIDES.map((s) => (
-                  <button
-                    key={s.preview.trackingNumber}
-                    type="button"
-                    onClick={() => onLookupTrackingCode(s.preview.trackingNumber)}
-                    className={`px-2 py-1 font-mono text-[11px] font-semibold rounded border transition-colors cursor-pointer ${
-                      preview?.trackingNumber === s.preview.trackingNumber
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-400'
-                    }`}
-                  >
-                    {s.preview.trackingNumber}
-                  </button>
-                ))}
-              </div>
+            <div className="pt-3 border-t border-slate-200 flex items-center justify-between gap-3 text-xs text-slate-600">
+              <span className="inline-flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                Private tracking IDs are never displayed publicly.
+              </span>
+              {hasActiveSearch && (
+                <button
+                  type="button"
+                  onClick={onClearLookup}
+                  className="font-semibold text-slate-700 hover:text-slate-950 whitespace-nowrap cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
             </div>
 
             {isSignedIn && (
@@ -1277,100 +1342,22 @@ export function CustomerTrackingView({
         </div>
       </section>
 
-      {/* Live Cloud-Synced Active Corridor Showcase */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">Active Corridor Dispatches</h2>
-            <p className="text-xs text-slate-500">
-              Select a consignment corridor below or search your tracking code above.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() =>
-                setSlideOffset(
-                  (o) => (o - 1 + RECENT_ENROUTE_SLIDES.length) % RECENT_ENROUTE_SLIDES.length,
-                )
-              }
-              aria-label="Previous corridor"
-              className="p-2 bg-white border border-slate-200 rounded-lg hover:bg-slate-100 text-slate-700 cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setSlideOffset((o) => (o + 1) % RECENT_ENROUTE_SLIDES.length)}
-              aria-label="Next corridor"
-              className="p-2 bg-white border border-slate-200 rounded-lg hover:bg-slate-100 text-slate-700 cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {RECENT_ENROUTE_SLIDES.map((_, idx) => {
-            const slide =
-              RECENT_ENROUTE_SLIDES[(idx + slideOffset) % RECENT_ENROUTE_SLIDES.length];
-            const p =
-              showcaseCloudPreviews[slide.preview.trackingNumber] || slide.preview;
-            const pct =
-              p.totalDistanceMiles > 0
-                ? Math.round((p.distanceCoveredMiles / p.totalDistanceMiles) * 100)
-                : 0;
-            const isSelected = preview?.trackingNumber === p.trackingNumber;
-            const thumb =
-              slide.roadUpdates[slide.roadUpdates.length - 1]?.imageUrl ||
-              ROAD_PHOTO_LIBRARY[0].imageUrl;
-            return (
-              <button
-                key={p.trackingNumber}
-                type="button"
-                onClick={() => onLookupTrackingCode(p.trackingNumber)}
-                className={`text-left bg-white border rounded-2xl overflow-hidden transition-colors cursor-pointer flex flex-col ${
-                  isSelected
-                    ? 'border-slate-900 ring-1 ring-slate-900'
-                    : 'border-slate-200 hover:border-slate-400'
-                }`}
-              >
-                <div className="relative h-32 w-full bg-slate-900">
-                  <SafeImage
-                    src={thumb}
-                    alt={`${p.originLabel} to ${p.destinationCityState}`}
-                    className="w-full h-full object-cover opacity-85"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/30 to-transparent" />
-                  <div className="absolute bottom-2.5 left-4 right-4 flex items-center justify-between text-xs text-white font-mono tabular-nums">
-                    <span className="font-bold">{p.trackingNumber}</span>
-                    <span>{pct}% complete</span>
-                  </div>
-                </div>
-                <div className="p-4 space-y-1.5 flex-1">
-                  <p className="text-xs text-slate-500 truncate">{p.branchLabel}</p>
-                  <p className="text-sm font-semibold text-slate-900">
-                    {p.originLabel} → {p.destinationCityState}
-                  </p>
-                  <p className="text-xs text-slate-600 truncate">
-                    {p.status === 'customs_hold'
-                      ? 'Clearance Hold · Action Required'
-                      : p.currentLocationLabel}
-                  </p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
       {lookupError && (
-        <div className="bg-red-50 border border-red-200 rounded-2xl p-5 flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
-          <div className="space-y-1">
-            <h2 className="text-sm font-semibold text-red-900">Tracking Record Unavailable</h2>
-            <p className="text-sm text-red-800">{lookupError}</p>
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-5 flex items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <h2 className="text-sm font-semibold text-red-900">Tracking Record Unavailable</h2>
+              <p className="text-sm text-red-800">{lookupError}</p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={onClearLookup}
+            className="text-xs font-semibold text-red-800 hover:text-red-950 whitespace-nowrap cursor-pointer"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
@@ -1381,13 +1368,163 @@ export function CustomerTrackingView({
         </div>
       )}
 
-      {!loading && preview && (
+      {/* MATCHED CONSIGNMENT OPTIONS HUB (Auto-scrolled into view after search) */}
+      {!loading && hasActiveSearch && preview && (
         <>
+          <section
+            id="search-results-options"
+            className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5 scroll-mt-20"
+          >
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                  <span className="font-semibold text-emerald-700">Consignment Matched</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums text-slate-700">
+                    {preview.trackingNumber}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>{preview.serviceLevel}</span>
+                </div>
+                <h2 className="text-xl font-bold text-slate-900">
+                  {preview.originLabel} → {preview.destinationCityState}
+                </h2>
+                <p className="text-xs text-slate-600">
+                  Choose any option below to preview live map geometry, coordinates, stops, or full authenticated dispatch records.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-4 shrink-0">
+                <div className="text-left lg:text-right">
+                  <p className="text-xs text-slate-500">Current Progress</p>
+                  <p className="text-2xl font-bold font-mono tabular-nums text-slate-900">
+                    {previewPct.toFixed(1)}%
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onClearLookup}
+                  className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 rounded-lg hover:bg-slate-200 whitespace-nowrap cursor-pointer"
+                >
+                  New Search
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <button
+                type="button"
+                onClick={() => handleSelectPreviewOption('map')}
+                className={`text-left rounded-xl border p-4 space-y-2 transition-colors cursor-pointer ${
+                  selectedOption === 'map'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-slate-50 text-slate-900 border-slate-200 hover:border-slate-400'
+                }`}
+              >
+                <Compass className={`w-4 h-4 ${selectedOption === 'map' ? 'text-sky-300' : 'text-slate-700'}`} />
+                <p className="text-sm font-bold">Live Map & Coordinates</p>
+                <p className={`text-xs leading-relaxed ${selectedOption === 'map' ? 'text-slate-300' : 'text-slate-600'}`}>
+                  Preview interactive route map, 3D vector, satellite aerial view, and live GPS position.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSelectPreviewOption('stops')}
+                className={`text-left rounded-xl border p-4 space-y-2 transition-colors cursor-pointer ${
+                  selectedOption === 'stops'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-slate-50 text-slate-900 border-slate-200 hover:border-slate-400'
+                }`}
+              >
+                <Route className={`w-4 h-4 ${selectedOption === 'stops' ? 'text-sky-300' : 'text-slate-700'}`} />
+                <p className="text-sm font-bold">Corridor Checkpoints</p>
+                <p className={`text-xs leading-relaxed ${selectedOption === 'stops' ? 'text-slate-300' : 'text-slate-600'}`}>
+                  Inspect {preview.checkpoints.length} scheduled hubs, mile markers, and transit progress ({previewPct.toFixed(0)}%).
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSelectPreviewOption('security')}
+                className={`text-left rounded-xl border p-4 space-y-2 transition-colors cursor-pointer ${
+                  selectedOption === 'security' && !isSignedIn
+                    ? 'bg-amber-50 text-amber-950 border-amber-300'
+                    : 'bg-slate-50 text-slate-900 border-slate-200 hover:border-slate-400'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <ShieldCheck className="w-4 h-4 text-slate-700" />
+                  {!isSignedIn && (
+                    <Lock className="w-3.5 h-3.5 text-slate-500" />
+                  )}
+                </div>
+                <p className="text-sm font-bold">Security & Clearance</p>
+                <p className="text-xs leading-relaxed text-slate-600">
+                  {isSignedIn
+                    ? 'Open full tamper-seal inspection logs, clearance holds, and release controls.'
+                    : 'Sign in required for clearer security reports, fees, and release actions.'}
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSelectPreviewOption('photos')}
+                className={`text-left rounded-xl border p-4 space-y-2 transition-colors cursor-pointer ${
+                  selectedOption === 'photos' && !isSignedIn
+                    ? 'bg-amber-50 text-amber-950 border-amber-300'
+                    : 'bg-slate-50 text-slate-900 border-slate-200 hover:border-slate-400'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <Camera className="w-4 h-4 text-slate-700" />
+                  {!isSignedIn && (
+                    <Lock className="w-3.5 h-3.5 text-slate-500" />
+                  )}
+                </div>
+                <p className="text-sm font-bold">Photos, Address & BOL</p>
+                <p className="text-xs leading-relaxed text-slate-600">
+                  {isSignedIn
+                    ? 'Open checkpoint photography, street delivery address, BOL, and dispatch desk replies.'
+                    : 'Sign in required for clearer photos, exact street address, and Bill of Lading.'}
+                </p>
+              </button>
+            </div>
+
+            {!isSignedIn && (
+              <div
+                id="signin-clear-view-notice"
+                className="bg-slate-950 text-white rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              >
+                <div className="flex items-start gap-3">
+                  <Lock className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5 text-xs">
+                    <p className="font-semibold text-white text-sm">
+                      {signInPromptReason ? 'Sign In Required for Full Clear View' : 'Viewing Summary Preview'}
+                    </p>
+                    <p className="text-slate-300 leading-relaxed">
+                      {signInPromptReason ||
+                        `You are previewing live corridor telemetry for ${preview.trackingNumber}. Sign in with Google to view clearer delivery addresses, security audits, clearance options, checkpoint photographs, and live operator replies.`}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={onTriggerSignIn}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-950 bg-white rounded-lg hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  {authBusy ? 'Connecting...' : 'Sign In with Google'}
+                </button>
+              </div>
+            )}
+          </section>
+
           {renderUnifiedTelemetryBand(preview)}
           {renderMilestoneRail(preview)}
 
           {/* Asymmetric Map + High-Contrast Public Dispatch Brief */}
-          <section id="route-corridor" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          <section id="route-corridor" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch scroll-mt-20">
             <div className="lg:col-span-8 flex flex-col">
               <USRouteMap
                 checkpoints={preview.checkpoints}
@@ -1456,6 +1593,12 @@ export function CustomerTrackingView({
                     </span>
                   </div>
                   <div className="flex justify-between gap-3 py-1.5 border-b border-slate-800/80">
+                    <span className="text-xs text-slate-400">Progress</span>
+                    <span className="font-mono tabular-nums text-xs font-bold text-white text-right">
+                      {previewPct.toFixed(1)}% ({Math.round(displayedMiles).toLocaleString()} mi)
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-3 py-1.5 border-b border-slate-800/80">
                     <span className="text-xs text-slate-400">Live Coordinates</span>
                     <span className="font-mono tabular-nums text-xs text-slate-200 text-right">
                       {liveGeoPos
@@ -1480,18 +1623,6 @@ export function CustomerTrackingView({
                     </span>
                   </div>
                 </div>
-
-                {!isSignedIn && (
-                  <div className="bg-slate-900 border border-slate-800 rounded-xl p-3.5 space-y-2 text-xs text-slate-300">
-                    <p className="font-semibold text-white flex items-center gap-1.5">
-                      <Lock className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                      Client Dashboard Access
-                    </p>
-                    <p className="leading-relaxed text-slate-400">
-                      Sign in with Google to view verified street delivery address, security checkup reports, clearance settlement options, and live checkpoint photos.
-                    </p>
-                  </div>
-                )}
               </div>
 
               {!isSignedIn ? (
@@ -1519,65 +1650,231 @@ export function CustomerTrackingView({
               )}
             </div>
           </section>
-
-          {/* Consignee Account Gateway */}
-          <section id="consignee-portal">
-            {!authReady ? (
-              <div className="bg-white border border-slate-200 rounded-2xl p-6 text-sm text-slate-600">
-                Checking consignee session...
-              </div>
-            ) : !isSignedIn ? (
-              <div className="bg-white border border-slate-200 rounded-2xl p-7 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
-                <div className="space-y-2 max-w-2xl">
-                  <div className="flex items-center gap-2 text-slate-900">
-                    <Lock className="w-4 h-4 shrink-0" />
-                    <h2 className="text-lg font-bold">
-                      Sign In to Open Your Client Dashboard & Full Consignment Controls
-                    </h2>
-                  </div>
-                  <p className="text-sm text-slate-600 leading-relaxed">
-                    Access your private dashboard synced across devices—including verified delivery street addresses, security checkup reports, road clearance options, live checkpoint photography, dispatch desk messages, and your printable Bill of Lading.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={authBusy}
-                  onClick={onTriggerSignIn}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
-                >
-                  <LogIn className="w-4 h-4" />
-                  {authBusy ? 'Connecting...' : 'Sign In with Google'}
-                </button>
-              </div>
-            ) : (
-              <div className="bg-slate-900 text-white rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <p className="text-xs font-medium text-sky-300">
-                    Authenticated Session · {user?.email}
-                  </p>
-                  <h2 className="text-lg font-bold">
-                    Full Security Checkup, Clearance & Delivery Controls Ready
-                  </h2>
-                  <p className="text-xs text-slate-300">
-                    Switch to your personal Client Dashboard to manage saved shipments, review checkup findings, and message the dispatch desk.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChangePageMode('dashboard');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="inline-flex items-center gap-2 px-5 py-3 text-xs font-semibold text-slate-950 bg-white rounded-lg hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <LayoutDashboard className="w-4 h-4" />
-                  Open My Dashboard
-                </button>
-              </div>
-            )}
-          </section>
         </>
       )}
+
+      {/* HOW TO TRACK & DISPLAY USAGE GUIDE (Always helpful, especially before search) */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-7 space-y-6">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-4">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">
+              How to Track Your Dispatch & Use Map Displays
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
+              Consignment numbers remain confidential until entered by the authorized shipper or recipient.
+            </p>
+          </div>
+          <span className="text-xs font-mono text-slate-500">Live Coordinate & Cloud Sync</span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="space-y-1.5">
+            <p className="text-xs font-mono text-slate-500">01. Locate & Enter Code</p>
+            <h3 className="text-sm font-bold text-slate-900">Type Your Private Consignment ID</h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Use the confidential dispatch code sent to you in the lookup field above (format <span className="font-mono">XXX-0000-XX</span>) and press Track Dispatch.
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <p className="text-xs font-mono text-slate-500">02. Select Preview Options</p>
+            <h3 className="text-sm font-bold text-slate-900">Explore Live Maps & Coordinates</h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              The portal jumps directly to your matched shipment options, linking live distance covered, remaining mileage, GPS coordinates, and checkpoint schedules.
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <p className="text-xs font-mono text-slate-500">03. Sign In for Full View</p>
+            <h3 className="text-sm font-bold text-slate-900">Unlock Protected Consignee Records</h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Sign in with Google to view clearer checkpoint photography, verified delivery street addresses, security reports, clearance settlement options, and operator replies.
+            </p>
+          </div>
+        </div>
+
+        <div className="pt-5 border-t border-slate-200 grid grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+          <div className="space-y-1">
+            <p className="font-semibold text-slate-900 flex items-center gap-1.5">
+              <Building2 className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+              3D Vector Mode
+            </p>
+            <p className="text-slate-600 leading-snug">
+              Switch day/night navigation with live traffic overlay and corridor auto-align.
+            </p>
+          </div>
+          <div className="space-y-1">
+            <p className="font-semibold text-slate-900 flex items-center gap-1.5">
+              <Satellite className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+              Satellite & Houses
+            </p>
+            <p className="text-slate-600 leading-snug">
+              Inspect aerial rooftops, destination receiving zones, and zoom-18 approach detail.
+            </p>
+          </div>
+          <div className="space-y-1">
+            <p className="font-semibold text-slate-900 flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+              Photorealistic 3D
+            </p>
+            <p className="text-slate-600 leading-snug">
+              Tilted 3D corridor perspective following the live heading and checkpoint elevation.
+            </p>
+          </div>
+          <div className="space-y-1">
+            <p className="font-semibold text-slate-900 flex items-center gap-1.5">
+              <Eye className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+              Road View (360°)
+            </p>
+            <p className="text-slate-600 leading-snug">
+              Jump directly to street-level panorama around hubs, transit stops, or destination bays.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Masked Live Cloud-Synced Corridor Network Showcase */}
+      <section className="space-y-3" id="route-corridor-fallback">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">Active Network Corridors</h2>
+            <p className="text-xs text-slate-500">
+              Live progress across protected routes. Individual tracking codes remain confidential until entered above.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                setSlideOffset(
+                  (o) => (o - 1 + RECENT_ENROUTE_SLIDES.length) % RECENT_ENROUTE_SLIDES.length,
+                )
+              }
+              aria-label="Previous corridor"
+              className="p-2 bg-white border border-slate-200 rounded-lg hover:bg-slate-100 text-slate-700 cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setSlideOffset((o) => (o + 1) % RECENT_ENROUTE_SLIDES.length)}
+              aria-label="Next corridor"
+              className="p-2 bg-white border border-slate-200 rounded-lg hover:bg-slate-100 text-slate-700 cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {RECENT_ENROUTE_SLIDES.map((_, idx) => {
+            const slide =
+              RECENT_ENROUTE_SLIDES[(idx + slideOffset) % RECENT_ENROUTE_SLIDES.length];
+            const p =
+              showcaseCloudPreviews[slide.preview.trackingNumber] || slide.preview;
+            const pct =
+              p.totalDistanceMiles > 0
+                ? Math.round((p.distanceCoveredMiles / p.totalDistanceMiles) * 100)
+                : 0;
+            const thumb =
+              slide.roadUpdates[slide.roadUpdates.length - 1]?.imageUrl ||
+              ROAD_PHOTO_LIBRARY[0].imageUrl;
+            const maskedCode = maskTrackingCode(p.trackingNumber);
+            return (
+              <button
+                key={p.trackingNumber}
+                type="button"
+                onClick={() =>
+                  handleFocusConfidentialLookup(`${p.originLabel} → ${p.destinationCityState}`)
+                }
+                className="text-left bg-white border border-slate-200 hover:border-slate-400 rounded-2xl overflow-hidden transition-colors cursor-pointer flex flex-col"
+              >
+                <div className="relative h-32 w-full bg-slate-900">
+                  <SafeImage
+                    src={thumb}
+                    alt={`${p.originLabel} to ${p.destinationCityState}`}
+                    className="w-full h-full object-cover opacity-85"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/30 to-transparent" />
+                  <div className="absolute bottom-2.5 left-4 right-4 flex items-center justify-between text-xs text-white font-mono tabular-nums">
+                    <span className="inline-flex items-center gap-1.5 font-semibold">
+                      <Lock className="w-3 h-3 text-sky-300" />
+                      {maskedCode}
+                    </span>
+                    <span>{pct}% complete</span>
+                  </div>
+                </div>
+                <div className="p-4 space-y-1.5 flex-1">
+                  <p className="text-xs text-slate-500 truncate">{p.branchLabel}</p>
+                  <p className="text-sm font-semibold text-slate-900">
+                    {p.originLabel} → {p.destinationCityState}
+                  </p>
+                  <p className="text-xs text-slate-600 truncate">
+                    {p.status === 'customs_hold'
+                      ? 'Clearance Hold · Sign in with tracking code'
+                      : p.currentLocationLabel}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Consignee Account Gateway */}
+      <section id="consignee-portal">
+        {!authReady ? (
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 text-sm text-slate-600">
+            Checking consignee session...
+          </div>
+        ) : !isSignedIn ? (
+          <div className="bg-white border border-slate-200 rounded-2xl p-7 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
+            <div className="space-y-2 max-w-2xl">
+              <div className="flex items-center gap-2 text-slate-900">
+                <Lock className="w-4 h-4 shrink-0" />
+                <h2 className="text-lg font-bold">
+                  Sign In to Open Your Client Dashboard & Full Consignment Controls
+                </h2>
+              </div>
+              <p className="text-sm text-slate-600 leading-relaxed">
+                Access your private dashboard synced across devices—including verified delivery street addresses, security checkup reports, road clearance options, live checkpoint photography, dispatch desk messages, and your printable Bill of Lading.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={onTriggerSignIn}
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              <LogIn className="w-4 h-4" />
+              {authBusy ? 'Connecting...' : 'Sign In with Google'}
+            </button>
+          </div>
+        ) : (
+          <div className="bg-slate-900 text-white rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-sky-300">
+                Authenticated Session · {user?.email}
+              </p>
+              <h2 className="text-lg font-bold">
+                Full Security Checkup, Clearance & Delivery Controls Ready
+              </h2>
+              <p className="text-xs text-slate-300">
+                Switch to your personal Client Dashboard to manage saved shipments, review checkup findings, and message the dispatch desk.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onChangePageMode('dashboard');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="inline-flex items-center gap-2 px-5 py-3 text-xs font-semibold text-slate-950 bg-white rounded-lg hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <LayoutDashboard className="w-4 h-4" />
+              Open My Dashboard
+            </button>
+          </div>
+        )}
+      </section>
 
       {/* Official Location Facilities Gallery + Berlin HQ & US Branch Credentials */}
       <section id="carrier-credentials" className="space-y-6">

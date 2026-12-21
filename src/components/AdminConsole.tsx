@@ -513,6 +513,19 @@ export function AdminConsole({
         updatedAt: serverTimestamp(),
       });
 
+      onUpdateLocalBundle({
+        preview: {
+          ...nextPreview,
+          trackingNumber: code,
+          totalDistanceMiles: total,
+          distanceCoveredMiles: covered,
+          speedMph: speed,
+          checkpoints: cleanCheckpoints,
+        },
+        dossier: normalizeDossier(nextDossier),
+        roadUpdates: activeBundle.roadUpdates,
+      });
+
       isDirtyRef.current = false;
       showToast(feedbackLabel);
     } catch (error) {
@@ -2050,6 +2063,32 @@ export function AdminConsole({
                   />
 
                   <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {[0, 28, 50, 75, 100].map((pctPreset) => {
+                      const targetMiles = Math.round(
+                        (previewDraft.totalDistanceMiles * pctPreset) / 100,
+                      );
+                      const isActivePct =
+                        previewDraft.totalDistanceMiles > 0 &&
+                        Math.round(
+                          (previewDraft.distanceCoveredMiles / previewDraft.totalDistanceMiles) *
+                            100,
+                        ) === pctPreset;
+                      return (
+                        <button
+                          key={pctPreset}
+                          type="button"
+                          onClick={() => handleDistanceChange(targetMiles)}
+                          className={`px-3 py-1.5 text-xs font-mono font-semibold rounded-md border transition-colors cursor-pointer ${
+                            isActivePct
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'text-slate-700 bg-white border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {pctPreset}%
+                        </button>
+                      );
+                    })}
+                    <span className="h-4 w-px bg-slate-200 mx-1 hidden sm:inline-block" aria-hidden="true" />
                     {[-100, -25, 25, 100, 250].map((delta) => (
                       <button
                         key={delta}
@@ -2060,13 +2099,6 @@ export function AdminConsole({
                         {delta > 0 ? `+${delta}` : delta} mi
                       </button>
                     ))}
-                    <button
-                      type="button"
-                      onClick={() => handleDistanceChange(previewDraft.totalDistanceMiles)}
-                      className="px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 cursor-pointer"
-                    >
-                      Set 100% Delivered
-                    </button>
                   </div>
                 </div>
 
